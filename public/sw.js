@@ -1,5 +1,5 @@
 // خدمة بسيطة تخلّي الموقع يتثبت كتطبيق. البيانات دايماً من الإنترنت.
-const CACHE = 'hr-shell-v51';
+const CACHE = 'hr-shell-v52';
 const FACE = 'hr-face-v1'; // مكتبة الوجه ونماذجها (حوالي 7MB) بتتحمّل مرة واحدة بس وبعدها فورية
 // ملفات الواجهة (css + js) بالترتيب نفسه اللي في index.html
 const SHELL = [
@@ -67,6 +67,7 @@ const SHELL = [
   '/js/settings/30-schedules.js',
   '/js/settings/40-payroll-presets.js',
   '/js/settings/50-general-form.js',
+  '/js/settings/52-payroll-calc.js',
   '/js/settings/60-policy-core.js',
   '/js/settings/62-policy-wizard.js',
   '/js/settings/64-policy-list.js',

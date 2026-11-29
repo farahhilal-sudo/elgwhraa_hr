@@ -14,6 +14,10 @@ async function empForm(u, done) {
   try { scheds = (await api('/config/schedule')).filter((x) => x.active); } catch { /* مفيش صلاحية إعدادات */ }
   let lprofs = [];
   try { lprofs = (await api('/config/leave_profile')).filter((x) => x.active && !x.archived); } catch { /* مفيش صلاحية إعدادات */ }
+  // موعد العمل الحالي للموظف: المربوط به، أو (للموظفين القدام) المطابق في البداية والنهاية لو موعد واحد بس
+  const hh = (t) => String(t || '').split(':').map(Number).join(':');
+  const sameSch = u ? scheds.filter((x) => hh(x.start) === hh(u.shift_start) && hh(x.end) === hh(u.shift_end)) : [];
+  const curSched = u && u.schedule_id && scheds.some((x) => String(x.id) === String(u.schedule_id)) ? u.schedule_id : (sameSch.length === 1 ? sameSch[0].id : '');
   const isNew = !u, canSal = isNew || u.base_salary !== undefined, meAdmin = S.me.user.is_admin;
   const v = (k, d = '') => esc(u && u[k] != null && u[k] !== '' ? u[k] : d);
   const uniqOf = (k) => [...new Set(ppl.map((x) => x[k]).filter(Boolean))];
@@ -44,7 +48,7 @@ async function empForm(u, done) {
       <label class="f">القسم<input name="department" value="${v('department')}" list="ewdl-d" maxlength="80"></label>
       <label class="f">المنصب<input name="job_title" value="${v('job_title')}" list="ewdl-j" maxlength="80"></label>
       <datalist id="ewdl-d">${uniqOf('department').map((x) => `<option value="${esc(x)}">`).join('')}</datalist><datalist id="ewdl-j">${uniqOf('job_title').map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
-      ${scheds.length ? `<label class="f full">موعد العمل (بيملأ بداية ونهاية الوردية)<select id="schsel"><option value="">— يدوي —</option>${scheds.map((x) => `<option value="${esc(x.start)}|${esc(x.end)}">${esc(x.name)} (${esc(x.start)} - ${esc(x.end)})</option>`).join('')}</select></label>` : ''}
+      ${scheds.length ? `<label class="f full">موعد العمل (بيملأ بداية ونهاية الوردية، وبيحدد سياسة الجزاءات والوقت الإضافي)<select id="schsel"><option value="">— يدوي (بدون ربط بموعد) —</option>${scheds.map((x) => `<option value="${x.id}" ${String(curSched) === String(x.id) ? 'selected' : ''}>${esc(x.name)} (${esc(x.start)} - ${esc(x.end)})</option>`).join('')}</select><input type="hidden" name="schedule_id" value="${esc(curSched)}"></label>` : ''}
       <label class="f">بداية الوردية<input type="time" name="shift_start" value="${esc((u && u.shift_start) || '09:00')}"></label>
       <label class="f">نهاية الوردية<input type="time" name="shift_end" value="${esc((u && u.shift_end) || '17:00')}"></label>` },
     { t: 'التسلسل الإداري', s: 'المدير المباشر', h: 'لمن يتبع هذا الموظف', html: `
@@ -138,7 +142,11 @@ async function empForm(u, done) {
   if ($('#ewSave', o)) $('#ewSave', o).onclick = save;
   if ($('#ewResetFace', o)) $('#ewResetFace', o).onclick = () => { if (confirm('إعادة ضبط بصمة وجه الموظف؟ هيسجّلها من جديد.')) run($('#ewResetFace', o), async () => { await api(`/employees/${u.id}/reset-face`, 'POST'); $('#ewFaceTxt', o).textContent = 'تمت إعادة الضبط، هيسجّلها الموظف من جهازه'; $('#ewResetFace', o).remove(); u.face_enrolled = false; }); };
   const ss = $('#schsel', o);
-  if (ss) ss.onchange = () => { const [a, b] = ss.value.split('|'); if (a) { f.shift_start.value = a; f.shift_end.value = b; } };
+  if (ss) {
+    // اختيار موعد عمل = ربط الموظف بيه (بيملأ الأوقات). تعديل الأوقات يدوي بيفك الربط.
+    ss.onchange = () => { const s0 = scheds.find((x) => String(x.id) === ss.value); f.schedule_id.value = s0 ? s0.id : ''; if (s0) { f.shift_start.value = s0.start; f.shift_end.value = s0.end; } };
+    ['shift_start', 'shift_end'].forEach((n) => f[n].addEventListener('input', () => { const s0 = scheds.find((x) => String(x.id) === ss.value); if (s0 && (f.shift_start.value !== s0.start || f.shift_end.value !== s0.end)) { ss.value = ''; f.schedule_id.value = ''; } }));
+  }
   const money2 = (n) => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2);
   const drawList = (key) => {
     const box = o.querySelector(`[data-list="${key}"]`); if (!box) return;

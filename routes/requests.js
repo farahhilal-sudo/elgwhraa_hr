@@ -1,7 +1,8 @@
 'use strict';
 /* routes/requests.js — الطلبات: تقديم وإلغاء وقائمة الوارد والبت وملخص الإجازات */
 const { daysBetween, eachDay, isDate } = require('../lib/utils');
-const { tzParts } = require('../src/bootstrap');
+const { settings, tzParts } = require('../src/bootstrap');
+const { adjustmentAmount } = require('../src/pay-rates');
 const { NOW, db } = require('../src/db');
 const { getPolicyCtx, profileOf } = require('../src/payroll-engine');
 const { auth, need, wrap } = require('../src/middleware');
@@ -107,11 +108,11 @@ app.post('/api/requests', auth, wrap(async (req, res) => {
     target = toId(user_id) && await db.get('SELECT * FROM users WHERE id=? AND active=1', toId(user_id));
     if (!target || (target.is_admin && !req.user.is_admin)) return res.status(400).json({ error: 'اختار الموظف' });
   }
-  // مكافأة/خصم/جزاء بالأيام: القيمة = عدد الأيام × (الأساسي أو الأساسي + الحافز) ÷ 30
+  // مكافأة/خصم/جزاء بالأيام: القيمة = عدد الأيام × (الأساسي أو الأساسي + الحافز) ÷ مقسوم المكافآت والجزاءات (26 افتراضياً من الإعدادات)
   const bDays = Number((req.body || {}).days);
   if (['bonus_req', 'deduction_req', 'allowance_req', 'penalty_req'].includes(type) && bDays > 0) {
     const both = (req.body || {}).basis === 'both', sal = await db.get('SELECT base_salary, allowances FROM users WHERE id=?', target.id);
-    amount = Math.round(bDays * ((Number(sal.base_salary) || 0) + (both ? Number(sal.allowances) || 0 : 0)) / 30 * 100) / 100;
+    amount = adjustmentAmount(sal, bDays, both ? 'both' : 'base', await settings());
     reason = `${reason} (${bDays} يوم من ${both ? 'الأساسي والحافز' : 'الأساسي'})`.trim();
   }
   if (AMOUNT_TYPES.includes(type) && !(Number(amount) > 0)) return res.status(400).json({ error: 'اكتب المبلغ' });
@@ -178,7 +179,7 @@ async function applyRequestEffect(r, by) {
       await db.run("UPDATE users SET department=COALESCE(NULLIF(?,''),department), job_title=COALESCE(NULLIF(?,''),job_title) WHERE id=?", String(meta.department || ''), String(meta.job_title || ''), u.id);
       await db.run('INSERT INTO config_items(kind,name,data) VALUES(?,?,?)', 'transfer', u.name, JSON.stringify({ from: [u.department, u.job_title].filter(Boolean).join(' / ') || '—', to: [meta.department || u.department, meta.job_title || u.job_title].filter(Boolean).join(' / ') || '—', date: r.from_date, reason: r.reason || '' }));
     }
-  } else if (r.type === 'schedule_req' && /^\d{2}:\d{2}$/.test(meta.start || '') && /^\d{2}:\d{2}$/.test(meta.end || '')) await db.run('UPDATE users SET shift_start=?, shift_end=? WHERE id=?', meta.start, meta.end, r.user_id);
+  } else if (r.type === 'schedule_req' && /^\d{2}:\d{2}$/.test(meta.start || '') && /^\d{2}:\d{2}$/.test(meta.end || '')) await db.run('UPDATE users SET shift_start=?, shift_end=?, schedule_id=? WHERE id=?', meta.start, meta.end, toId(meta.schedule_id), r.user_id);
 }
 app.post('/api/requests/:id/decide', auth, need('requests.approve'), wrap(async (req, res) => {
   const { decision, note = '' } = req.body || {};

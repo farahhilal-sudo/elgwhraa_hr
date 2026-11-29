@@ -43,7 +43,7 @@ async function sweepAttendance() {
     }
   }
   // الانصراف التلقائي: أي حضور من غير انصراف بعد نهاية وردية موعد فيه «تسجيل الانصراف التلقائي»
-  const open = await db.all('SELECT a.*, u.shift_start, u.shift_end FROM attendance a JOIN users u ON u.id=a.user_id WHERE a.check_in IS NOT NULL AND a.check_out IS NULL AND u.active=1 AND a.date>=?', new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10));
+  const open = await db.all('SELECT a.*, u.shift_start, u.shift_end, u.schedule_id FROM attendance a JOIN users u ON u.id=a.user_id WHERE a.check_in IS NOT NULL AND a.check_out IS NULL AND u.active=1 AND a.date>=?', new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10));
   for (const a of open) {
     if (!(toMin(a.shift_end) > toMin(a.shift_start))) continue;
     const sch = scheduleOf(a, pctx);

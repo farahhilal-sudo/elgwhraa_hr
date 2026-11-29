@@ -25,6 +25,9 @@ app.put('/api/settings', auth, need('settings.manage'), wrap(async (req, res) =>
     const v = String(b[k]).trim();
     if (['work_lat', 'work_lng'].includes(k) && v !== '' && !isFinite(Number(v))) return res.status(400).json({ error: 'إحداثيات غير صحيحة' });
     if (['radius_m', 'grace_minutes', 'late_factor', 'absence_factor', 'overtime_factor', 'overtime_minute_rate'].includes(k) && !(Number(v) >= 0)) return res.status(400).json({ error: 'قيمة رقمية غير صحيحة' });
+    if (k === 'wage_days_mode' && !['month', 'fixed'].includes(v)) return res.status(400).json({ error: 'طريقة حساب أجر اليوم غير صحيحة' });
+    if (k === 'wage_days_fixed' && !(Number(v) >= 1 && Number(v) <= 31)) return res.status(400).json({ error: 'عدد أيام الشهر الثابت بين 1 و 31' });
+    if (k === 'adjust_days_divisor' && !(Number(v) >= 1 && Number(v) <= 31)) return res.status(400).json({ error: 'المقسوم عليه للمكافآت والجزاءات بين 1 و 31' });
     if (['signup_enabled', 'overtime_auto_approve'].includes(k) && !['0', '1'].includes(v)) return res.status(400).json({ error: 'قيمة غير صحيحة' });
     if (k === 'face_threshold' && !(Number(v) >= 0.3 && Number(v) <= 0.7)) return res.status(400).json({ error: 'حساسية الوجه بين 0.3 و 0.7' });
     if (k === 'timezone') {

@@ -7,6 +7,7 @@ const { settings, tzParts } = require('../src/bootstrap');
 const { adminOnly, auth, need, wrap } = require('../src/middleware');
 const { audit, notify, toId } = require('../src/helpers');
 const { monthUsers } = require('../src/shared');
+const { adjustmentAmount } = require('../src/pay-rates');
 
 
 /* ----- المرتبات والخصومات ----- */
@@ -109,10 +110,10 @@ app.post('/api/adjustments', auth, need('payroll.manage'), wrap(async (req, res)
   const category = kind === 'deduction' && ['social', 'medical', 'tax'].includes((req.body || {}).category) ? req.body.category : '';
   const uid = toId(user_id);
   const target = uid && await db.get('SELECT base_salary, allowances FROM users WHERE id=?', uid);
-  // بالأيام: قيمة اليوم = الأساسي (أو الأساسي + الحافز) ÷ 30 حسب اختيار اللي بيضيف البند
+  // بالأيام: قيمة اليوم = الأساسي (أو الأساسي + الحافز) ÷ مقسوم المكافآت والجزاءات (26 افتراضياً من الإعدادات) حسب اختيار اللي بيضيف البند
   const days = Number((req.body || {}).days), basis = (req.body || {}).basis === 'both' ? 'both' : 'base';
   if (target && days > 0) {
-    amount = Math.round(days * ((Number(target.base_salary) || 0) + (basis === 'both' ? Number(target.allowances) || 0 : 0)) / 30 * 100) / 100;
+    amount = adjustmentAmount(target, days, basis, await settings());
     reason = `${reason} (${days} يوم من ${basis === 'both' ? 'الأساسي والحافز' : 'الأساسي'})`.trim();
   }
   if (!uid || !target || !isMonth(month) || !['deduction', 'bonus', 'penalty'].includes(kind) || !(Number(amount) > 0))

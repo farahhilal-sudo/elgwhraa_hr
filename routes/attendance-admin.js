@@ -5,7 +5,7 @@ const { auth, need, wrap } = require('../src/middleware');
 const { settings, tzParts } = require('../src/bootstrap');
 const { audit, toId } = require('../src/helpers');
 const { db } = require('../src/db');
-const { getPolicyCtx, graceOf, syncAutoOvertime } = require('../src/payroll-engine');
+const { getPolicyCtx, graceOf, scheduleOf, syncAutoOvertime } = require('../src/payroll-engine');
 
 
 module.exports = function register(app) {
@@ -28,8 +28,10 @@ app.post('/api/attendance', auth, need('attendance.edit'), wrap(async (req, res)
   const tz = (await settings()).timezone || 'Africa/Cairo'; // (كانت +03:00 ثابتة، فكانت بتغلط ساعة شتاءً)
   const mk = (t) => (t ? zonedToUtc(date, t, tz).toISOString() : null);
   const ci = mk(check_in), co = mk(check_out);
-  const grace = graceOf(u, await settings(), await getPolicyCtx());
-  const late = check_in &&toMin(check_in) > toMin(u.shift_start) + grace ? toMin(check_in) - toMin(u.shift_start) : 0;
+  const pctx = await getPolicyCtx(), sch = scheduleOf(u, pctx), grace = graceOf(u, await settings(), pctx);
+  // نفس قاعدة تسجيل الحضور بالبصمة: الوصول لحد نهاية نطاق الحضور (ci_to) + السماحية مش تأخير، وغير كده التأخير بيتحسب من بداية الوردية
+  const start = toMin(u.shift_start), winEnd = sch && sch.ci_to && toMin(sch.ci_to) > start ? toMin(sch.ci_to) : start;
+  const late = check_in && toMin(check_in) > winEnd + grace ? toMin(check_in) - start : 0;
   const early = check_out ? Math.max(0, toMin(u.shift_end) - toMin(check_out)) : 0;
   await db.run(`INSERT INTO attendance(user_id,date,check_in,check_out,late_minutes,early_minutes,note,edited_by) VALUES(?,?,?,?,?,?,?,?)
     ON CONFLICT(user_id,date) DO UPDATE SET check_in=excluded.check_in, check_out=excluded.check_out, late_minutes=excluded.late_minutes, early_minutes=excluded.early_minutes, note=excluded.note, edited_by=excluded.edited_by`,

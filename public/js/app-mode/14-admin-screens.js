@@ -143,7 +143,7 @@ const adjPage = (kind) => async (view) => {
       let amount = v;
       if (F.unit !== 'fixed') {
         if (u.base_salary === undefined) throw new Error('لا تملك صلاحية عرض المرتبات لحساب الأيام والساعات');
-        const day = (Number(u.base_salary) + (F.basis === 'both' ? Number(u.allowances) || 0 : 0)) / 30, sh = Math.max(1, (Number(u.shift_end.slice(0, 2)) * 60 + Number(u.shift_end.slice(3)) - Number(u.shift_start.slice(0, 2)) * 60 - Number(u.shift_start.slice(3))) / 60);
+        const day = (Number(u.base_salary) + (F.basis === 'both' ? Number(u.allowances) || 0 : 0)) / (Number(S.me.settings.adjust_days_divisor) || 26), sh = Math.max(1, (Number(u.shift_end.slice(0, 2)) * 60 + Number(u.shift_end.slice(3)) - Number(u.shift_start.slice(0, 2)) * 60 - Number(u.shift_start.slice(3))) / 60);
         amount = F.unit === 'days' ? v * day : (v * day) / sh;
       }
       amount = Math.round(amount * 100) / 100;
@@ -263,7 +263,7 @@ PAGES.ad_shift = async (view) => {
     const u = emps.find((x) => String(x.id) === F.emp); if (!u) throw new Error('اختر الموظف');
     const sc = $('#ts', view) ? { start: $('#ts', view).value, end: $('#te', view).value } : scheds.find((x) => String(x.id) === F.sch); if (!sc || !sc.start) throw new Error('اختر مواعيد العمل');
     const date = $('#dd', view).value || S.me.today_date;
-    const body = { shift_start: sc.start, shift_end: sc.end };
+    const body = { shift_start: sc.start, shift_end: sc.end, schedule_id: $('#ts', view) ? null : Number(sc.id) || null }; // اختيار موعد عمل = ربط الموظف بيه (بيحدد السياسات)
     if (F.lm === 'any' || F.lm === 'company') body.location_ids = [];
     if (F.lm === 'spec') body.location_ids = F.locs;
     if (date > S.me.today_date) { // وردية بتاريخ مستقبلي: بتتسجل كتكليف لحد ما يجي اليوم
@@ -373,7 +373,8 @@ PAGES.ad_emp = async (view) => {
     keep();
     const need = (k, m) => { if (!String(V[k] || '').trim()) throw new Error(m); };
     need('name', 'اكتب اسم الموظف'); need('username', 'اكتب اسم المستخدم'); if (String(V.password || '').length < 6) throw new Error('كلمة المرور 6 أحرف على الأقل');
-    const bd = $('#birth', view); const body = { ...V, birth_date: bd ? bd.value : V.birth || '', gender: F.gender, marital_status: F.marital || '', location_ids: F.locs, manager_id: F.mgr || null, role: 'employee' };
+    const nm = (t) => String(t || '').split(':').map(Number).join(':'), sch0 = scheds.find((x) => String(x.id) === F.sch); // الربط بموعد العمل بس لو الأوقات لسه زي الموعد
+    const bd = $('#birth', view); const body = { ...V, birth_date: bd ? bd.value : V.birth || '', gender: F.gender, marital_status: F.marital || '', location_ids: F.locs, manager_id: F.mgr || null, role: 'employee', schedule_id: sch0 && nm(sch0.start) === nm(V.shift_start) && nm(sch0.end) === nm(V.shift_end) ? sch0.id : null };
     delete body.birth;
     const r = await api('/employees', 'POST', body);
     if (F.photo && r.id) { try { await api(`/users/${r.id}/avatar`, 'POST', { photo: F.photo }); } catch { /* الصورة اختيارية */ } }

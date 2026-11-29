@@ -32,7 +32,7 @@ function publicUser(u) {
     id: u.id, name: u.name, username: u.username, is_admin: !!u.is_admin, must_change: !!u.must_change,
     permissions: userPerms(u).filter((p) => p !== '*'), job_title: u.job_title, department: u.department,
     phone: u.phone, location_ids: parseIds(u.location_ids), shift_start: u.shift_start, shift_end: u.shift_end, hire_date: u.hire_date,
-    nationality: u.nationality || '', manager_id: u.manager_id || null, leave_profile_id: u.leave_profile_id || null,
+    nationality: u.nationality || '', manager_id: u.manager_id || null, leave_profile_id: u.leave_profile_id || null, schedule_id: u.schedule_id || null,
     annual_leave_days: u.annual_leave_days, face_enrolled: !!u.face_descriptor, face_exempt: !!u.is_admin, active: !!u.active, pending: !!u.pending, email: u.email || '',
     employee_code: u.employee_code || '', birth_date: u.birth_date || '', gender: u.gender || '', marital_status: u.marital_status || '',
   };

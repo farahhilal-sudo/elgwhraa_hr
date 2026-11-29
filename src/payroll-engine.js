@@ -8,6 +8,7 @@ const { tzParts } = require('./bootstrap');
 const { LEAVE_TYPES } = require('./constants');
 const { notifyManagers, round2 } = require('./helpers');
 const { isWeekendDay } = require('./dash-data');
+const { userRates } = require('./pay-rates');
 
 
 /* ---------- شرائح خصم التأخير ---------- */
@@ -40,14 +41,18 @@ async function getPolicyCtx() {
   return v;
 }
 const hhmm = (t) => { const [h, m] = String(t || '').split(':'); return `${Number(h)}:${String(Number(m) || 0).padStart(2, '0')}`; };
+// موعد العمل المربوط بالموظف صراحةً (users.schedule_id)، لو لسه موجود ونشط
+const linkedSchedule = (user, pctx) => (user.schedule_id ? pctx.schedules.find((s) => String(s.id) === String(user.schedule_id)) || null : null);
 function policiesFor(user, pctx) {
-  const same = pctx.schedules.filter((s) => hhmm(s.start) === hhmm(user.shift_start) && hhmm(s.end) === hhmm(user.shift_end));
+  // الربط الصريح بموعد العمل أولاً (بيمنع الالتباس لو موعدين ليهم نفس البداية والنهاية بس سياسات مختلفة)، وغير كده المطابقة بالأوقات زي ما كانت
+  const lk = linkedSchedule(user, pctx);
+  const same = lk ? [lk] : pctx.schedules.filter((s) => hhmm(s.start) === hhmm(user.shift_start) && hhmm(s.end) === hhmm(user.shift_end));
   const pick = (idKey, pool) => { for (const s of same) { const p = s[idKey] && pool[String(s[idKey])]; if (p) return p; } return null; };
   return { pen: pick('penalty_id', pctx.pen), ot: pick('overtime_id', pctx.ot) };
 }
-// موعد العمل المطابق لموظف (نفس البداية والنهاية): بيحدد إعدادات يوم العمل (نافذة الدخول، الوجه، الموقع...)
+// موعد العمل بتاع الموظف: المربوط به صراحةً، أو المطابق في البداية والنهاية. بيحدد إعدادات يوم العمل (نافذة الدخول، الوجه، الموقع...)
 function scheduleOf(user, pctx) {
-  return pctx.schedules.find((s) => hhmm(s.start) === hhmm(user.shift_start) && hhmm(s.end) === hhmm(user.shift_end)) || null;
+  return linkedSchedule(user, pctx) || pctx.schedules.find((s) => hhmm(s.start) === hhmm(user.shift_start) && hhmm(s.end) === hhmm(user.shift_end)) || null;
 }
 const graceOf = (user, st, pctx) => {
   const p = policiesFor(user, pctx).pen;
@@ -167,8 +172,8 @@ async function computeMonth(user, month, st, tiers = []) {
   const dayWeight = sch && Number(sch.weight) > 0 ? Number(sch.weight) : 1; // وزن يوم العمل (نصف يوم = 0.5)
   const needPunch = !(sch && sch.require_start === false); // لو تسجيل الدخول مش مطلوب: اليوم من غير حضور مش غياب
   const shiftHours = Math.max(1, (shiftMinutes(user.shift_start, user.shift_end) - unpaidBreak) / 60);
-  const dailyRate = ((Number(user.base_salary) || 0) + (Number(user.allowances) || 0)) / 30; // أجر اليوم = (الأساسي + الحافز/البدلات) ÷ 30 بالكسور
-  const hourlyRate = dailyRate / shiftHours;
+  // أجر اليوم = (الأساسي + الحافز/البدلات) ÷ عدد أيام الشهر (من الإعدادات ← المالية ← احتساب المرتب)
+  const { wageDays, dailyRate, hourlyRate, basicHourly } = userRates(user, month, st, shiftHours);
   const hmap = holidayMap(pctx, first, last);
   let absentCharge = 0, absentOvMoney = 0, lateOvMoney = 0, earlyOvMoney = 0;
   let presentDays = 0, absentDays = 0, leaveDays = 0, lateMinutes = 0, earlyMinutes = 0, workDays = 0, lateDays = 0, lateTierTotal = 0, partialDays = 0, partialTotal = 0;
@@ -221,14 +226,13 @@ async function computeMonth(user, month, st, tiers = []) {
   const earlyDeduction = pen ? (pen.early_on ? (earlyMinutes / 60) * hourlyRate * (Number(pen.early_factor) || 0) : 0) : (earlyMinutes / 60) * hourlyRate * lateFactor;
   const lateDeduction = round2(lateOnly + earlyDeduction + partialTotal + lateOvMoney + earlyOvMoney);
   const absenceDeduction = round2(absentCharge * dailyRate * (pen ? Number(pen.absence_factor) || 0 : parseFloat(st.absence_factor || 1)) + absentOvMoney);
-  const basicHourly = (Number(user.base_salary) || 0) / 30 / shiftHours;
   const overtimePay = otPayFor(ot, overtimeHours, basicHourly, st);
   const sumKind = (k) => round2(adj.filter((a) => a.kind === k).reduce((s, a) => s + a.amount, 0));
   const bonuses = sumKind('bonus'), manualDeductions = sumKind('deduction'), penalties = sumKind('penalty');
   const sumCat = (c) => round2(adj.filter((x) => x.kind === 'deduction' && (x.category || '') === c).reduce((t, x) => t + x.amount, 0));
   const manualSocial = sumCat('social'), manualMedical = sumCat('medical'), manualTax = sumCat('tax'), manualOther = round2(manualDeductions - manualSocial - manualMedical - manualTax);
-  // المرتب بيتحسب يوم بيوم: كل يوم بيعدّي (من أول الشهر أو من تاريخ التعيين) بيستحق فيه الموظف أجر يوم = (الأساسي + البدلات) ÷ 30
-  // الشهر المنتهي = 30 يوم كاملين، والشهر الجاري = الأيام اللي خلصت (النهارده بيتحسب لما يوم العمل يخلص: انصراف أو نهاية الوردية)
+  // المرتب بيتحسب يوم بيوم: كل يوم بيعدّي (من أول الشهر أو من تاريخ التعيين) بيستحق فيه الموظف أجر يوم = (الأساسي + البدلات) ÷ عدد أيام الشهر
+  // الشهر المنتهي = كل أيام الشهر (مرتب كامل)، والشهر الجاري = الأيام اللي خلصت (النهارده بيتحسب لما يوم العمل يخلص: انصراف أو نهاية الوردية)
   const startAcc = user.hire_date > first ? user.hire_date : first;
   // أجر اليوم بيتحسب لما «يوم العمل يخلص»: الموظف يسجّل انصراف، أو ساعات الوردية تخلص (الوقت عدّى نهاية الوردية). غير كده اليوم لسه ما اتحسبش؛ أما الجزاءات (تأخير...) فبتتحسب فوراً
   const t0 = attByDate[today], nowMin = tzParts().minutes;
@@ -236,8 +240,11 @@ async function computeMonth(user, month, st, tiers = []) {
   const yesterday = new Date(new Date(today + 'T00:00:00Z').getTime() - 864e5).toISOString().slice(0, 10);
   const accUpto = upto >= today && dayEnded ? today : (upto < yesterday ? upto : yesterday);
   const elapsed = startAcc <= accUpto ? [...eachDay(startAcc, accUpto)].length : 0;
-  const accruedDays = last < today && user.hire_date <= first ? 30 : Math.min(30, elapsed);
-  const accruedBasic = round2((user.base_salary / 30) * accruedDays), accruedAllowances = round2((user.allowances / 30) * accruedDays);
+  // الشهر الكامل = المرتب كله، بشرط إن الموظف اتعيّن قبل أول الشهر ومااتوقفش في نصه
+  // (قبل كده الموظف الموقوف في نص شهر فات كان بياخد مرتب الشهر كامل لأن الشرط ما كانش بيبص على تاريخ الإيقاف)
+  const fullMonth = last < today && user.hire_date <= first && upto >= last;
+  const accruedDays = fullMonth ? wageDays : Math.min(wageDays, elapsed);
+  const accruedBasic = round2(((Number(user.base_salary) || 0) / wageDays) * accruedDays), accruedAllowances = round2(((Number(user.allowances) || 0) / wageDays) * accruedDays);
   const compensationPay = round2(compPay);
   const gross = round2(accruedBasic + accruedAllowances + bonuses + overtimePay + compensationPay);
   // قسط القرض بيتحصل آخر يوم في الشهر: بيدخل المرتب لما الشهر يخلص (أو اليوم يبقى آخر يوم فيه)
@@ -247,7 +254,7 @@ async function computeMonth(user, month, st, tiers = []) {
   return {
     user_id: user.id, name: user.name, job_title: user.job_title, department: user.department, month,
     base_salary: user.base_salary, allowances: user.allowances, accrued_days: accruedDays, accrued_basic: accruedBasic, accrued_allowances: accruedAllowances,
-    daily_rate: dailyRate,
+    daily_rate: dailyRate, wage_days: wageDays,
     work_days: workDays, present_days: presentDays, absent_days: absentDays, leave_days: leaveDays,
     late_days: lateDays, late_minutes: lateMinutes, early_minutes: earlyMinutes, partial_days: partialDays, overtime_hours: overtimeHours, permission_hours: permissionHours,
     penalty_policy: pen ? pen.name : null, overtime_policy: ot ? ot.name : null, leave_profile: prof ? prof.name : null,

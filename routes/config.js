@@ -1,6 +1,6 @@
 'use strict';
 /* routes/config.js — قوائم الإعدادات العامة /config/:kind (سياسات، مواعيد، عطلات، ملفات إجازة...) */
-const { eachDay, isDate } = require('../lib/utils');
+const { eachDay, isDate, isHHMM } = require('../lib/utils');
 const { can, toId } = require('../src/helpers');
 const { parseCfg, truthy } = require('../src/shared');
 const { auth, wrap } = require('../src/middleware');
@@ -139,12 +139,17 @@ app.put('/api/config/:kind/:id', auth, cfgKind, cfgAuth, wrap(async (req, res) =
   const act = req.body.active === undefined ? null : (req.body.active === 0 || req.body.active === false || req.body.active === '0' ? 0 : 1);
   const r = id && await db.run('UPDATE config_items SET name=?,data=?,active=COALESCE(?,active) WHERE id=? AND kind=?', c.name, c.data, act, id, req.params.kind);
   if (!r || !r.rowCount) return res.status(404).json({ error: 'غير موجود' });
+  // تعديل بداية/نهاية موعد عمل: الموظفين المربوطين بيه بياخدوا الأوقات الجديدة (وإلا هيفضلوا بالأوقات القديمة)
+  if (req.params.kind === 'schedule') {
+    try { const d = JSON.parse(c.data); if (isHHMM(d.start) && isHHMM(d.end)) await db.run('UPDATE users SET shift_start=?, shift_end=? WHERE schedule_id=?', d.start, d.end, id); } catch { /* تجاهل */ }
+  }
   invalidatePolicyCtx();
   res.json({ ok: true });
 }));
 app.delete('/api/config/:kind/:id', auth, cfgKind, cfgAuth, wrap(async (req, res) => {
   const id = toId(req.params.id);
   if (id) await db.run('DELETE FROM config_items WHERE id=? AND kind=?', id, req.params.kind);
+  if (id && req.params.kind === 'schedule') await db.run('UPDATE users SET schedule_id=NULL WHERE schedule_id=?', id); // الموظفين بيفضلوا بأوقاتهم من غير ربط
   invalidatePolicyCtx();
   res.json({ ok: true });
 }));

@@ -1,0 +1,46 @@
+'use strict';
+/* src/pay-rates.js — قيم اليوم والساعة في المرتبات (دوال نقية، من غير قاعدة بيانات)
+ *
+ * فيه نوعين من «قيمة اليوم»، وكل واحد بيتحدد من الإعدادات ← المالية ← احتساب المرتب:
+ *  1) أجر اليوم في المرتب  = إجمالي المرتب (الأساسي + البدلات) ÷ عدد أيام الشهر (28/29/30/31).
+ *     بيتستخدم في: استحقاق المرتب، خصم الغياب، خصم التأخير والانصراف المبكر (بالدقيقة/الساعة/جزء اليوم)، والوقت الإضافي.
+ *  2) قيمة اليوم في المكافآت والجزاءات والخصومات اللي بتتكتب «بالأيام» = المرتب ÷ 26 (قابل للتغيير).
+ *     بيتستخدم في: صفحة المكافآت والجزاءات، طلبات مكافأة/خصم/جزاء بالأيام، وجزاء تأخير المهام.
+ */
+const { monthRange } = require('../lib/utils');
+
+const DEFAULTS = { wageMode: 'month', wageFixed: 30, adjDivisor: 26 };
+const positive = (v, d) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? x : d; };
+
+// عدد أيام شهر (YYYY-MM)
+const daysInMonth = (month) => Number(monthRange(month)[1].slice(8, 10));
+
+function payConfig(st = {}) {
+  return {
+    wageMode: st.wage_days_mode === 'fixed' ? 'fixed' : DEFAULTS.wageMode,
+    wageFixed: positive(st.wage_days_fixed, DEFAULTS.wageFixed),
+    adjDivisor: positive(st.adjust_days_divisor, DEFAULTS.adjDivisor),
+  };
+}
+
+// عدد الأيام اللي بيتقسم عليها المرتب في شهر معيّن
+function wageDays(st, month) {
+  const c = payConfig(st);
+  return c.wageMode === 'fixed' ? c.wageFixed : daysInMonth(month);
+}
+
+// أسعار موظف في شهر: أجر اليوم والساعة (إجمالي المرتب) وأجر الساعة من الأساسي بس (للإضافي)
+function userRates(user, month, st, shiftHours) {
+  const base = Number(user.base_salary) || 0, total = base + (Number(user.allowances) || 0);
+  const days = wageDays(st, month), hours = Math.max(1, Number(shiftHours) || 8);
+  const dailyRate = total / days;
+  return { wageDays: days, dailyRate, hourlyRate: dailyRate / hours, basicDaily: base / days, basicHourly: base / days / hours };
+}
+
+// قيمة بند بالأيام (مكافأة/جزاء/خصم): الأيام × (الأساسي أو الأساسي + البدلات) ÷ المقسوم عليه (26 افتراضياً)
+function adjustmentAmount(user, days, basis, st) {
+  const base = Number(user.base_salary) || 0, total = base + (basis === 'both' ? Number(user.allowances) || 0 : 0);
+  return Math.round(((Number(days) || 0) * total) / payConfig(st).adjDivisor * 100) / 100;
+}
+
+module.exports = { DEFAULTS, adjustmentAmount, daysInMonth, payConfig, userRates, wageDays };

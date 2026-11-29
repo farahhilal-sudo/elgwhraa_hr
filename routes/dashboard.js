@@ -8,6 +8,7 @@ const { settings, tzParts } = require('../src/bootstrap');
 const { ALL_TYPES, LEAVE_TYPES, REQUEST_TYPES } = require('../src/constants');
 const { auth, need, wrap } = require('../src/middleware');
 const { getPolicyCtx, getTiers, graceOf, holidayMap, otPayFor, policiesFor, policyLate, policyOvertime, profileOf, tierDeduction } = require('../src/payroll-engine');
+const { userRates } = require('../src/pay-rates');
 
 
 module.exports = function register(app) {
@@ -65,27 +66,31 @@ app.get('/api/dash/agg', auth, need('dashboard.view'), wrap(async (req, res) => 
   const list = users.map((u) => {
     const { pen, ot } = policiesFor(u, pctx), polGrace = pen && Number.isFinite(Number(pen.grace)) ? Number(pen.grace) : null;
     const prof = profileOf(u, pctx), unpaidBreak = prof && prof.break_paid === false ? Math.max(0, Number(prof.break_min) || 0) : 0;
-    const shiftHours = Math.max(1, (shiftMinutes(u.shift_start, u.shift_end) - unpaidBreak) / 60), dailyRate = ((Number(u.base_salary) || 0) + (Number(u.allowances) || 0)) / 30, hourlyRate = dailyRate / shiftHours;
-    let absentDays = 0, lateMinutes = 0, earlyMinutes = 0, tierTotal = 0, partialTotal = 0, worked = 0;
+    const shiftHours = Math.max(1, (shiftMinutes(u.shift_start, u.shift_end) - unpaidBreak) / 60);
+    const rateAt = (m) => userRates(u, m, st, shiftHours); // أجر اليوم بيتغير حسب عدد أيام كل شهر في المدى
+    const absFactor = pen ? Number(pen.absence_factor) || 0 : parseFloat(st.absence_factor || 1);
+    let absentDays = 0, absentMoney = 0, lateMinutes = 0, earlyMinutes = 0, earlyMoney = 0, tierTotal = 0, partialTotal = 0, worked = 0;
     if (from <= upto) for (const d of eachDay(from, upto)) {
       if (d < u.hire_date || isWeekendDay(st, d) || hmap.has(d)) continue;
+      const { dailyRate, hourlyRate } = rateAt(d.slice(0, 7));
       const a = att.get(u.id + '|' + d);
       if (a && a.check_in) {
         const lm = polGrace !== null && a.late_minutes <= polGrace ? 0 : a.late_minutes;
         const em = pen && a.early_minutes <= (Number(pen.early_grace) || 0) ? 0 : a.early_minutes;
         const wl = wv.has(`${u.id}|${d}|late`), we = wv.has(`${u.id}|${d}|early`);
-        if (!wl) lateMinutes += lm; if (!we) earlyMinutes += em;
+        if (!wl) lateMinutes += lm; if (!we) { earlyMinutes += em; earlyMoney += (em / 60) * hourlyRate * (pen ? (pen.early_on ? Number(pen.early_factor) || 0 : 0) : lateFactor); }
         if (lm > 0 && !wl) tierTotal += pen ? policyLate(pen, lm, dailyRate, hourlyRate) : tierDeduction(tiers, lm, dailyRate);
         if (pen && pen.partial_on && !a.check_out && d < today) partialTotal += pen.partial_kind === 'fixed' ? Number(pen.partial_value) || 0 : (Number(pen.partial_value) || 0) * dailyRate;
         if (a.check_out) worked += Math.max(0, (new Date(a.check_out) - new Date(a.check_in)) / 60000);
-      } else if (!covered.has(u.id + '|' + d) && d < today && !wv.has(`${u.id}|${d}|absent`)) absentDays++;
+      } else if (!covered.has(u.id + '|' + d) && d < today && !wv.has(`${u.id}|${d}|absent`)) { absentDays++; absentMoney += dailyRate * absFactor; }
     }
-    const lateOnly = pen ? (pen.late_on ? tierTotal : 0) : (tiers.length ? tierTotal : (lateMinutes / 60) * hourlyRate * lateFactor);
-    const earlyDed = pen ? (pen.early_on ? (earlyMinutes / 60) * hourlyRate * (Number(pen.early_factor) || 0) : 0) : (earlyMinutes / 60) * hourlyRate * lateFactor;
+    const endRates = rateAt((to < today ? to : today).slice(0, 7)); // الإضافي مش متسجّل بتاريخ يومه هنا، فبنستخدم أجر آخر شهر في المدى
+    const lateOnly = pen ? (pen.late_on ? tierTotal : 0) : (tiers.length ? tierTotal : (lateMinutes / 60) * endRates.hourlyRate * lateFactor);
     const otHours = (otReqs.get(u.id) || []).reduce((t, h) => t + policyOvertime(ot, h), 0);
     return { id: u.id, name: u.name, department: u.department || '', job_title: u.job_title || '', absent_days: absentDays, late_minutes: lateMinutes,
-      absence_deduction: round2(absentDays * dailyRate * (pen ? Number(pen.absence_factor) || 0 : parseFloat(st.absence_factor || 1))), late_deduction: round2(lateOnly + earlyDed + partialTotal),
-      overtime_minutes: Math.round(otHours * 60), overtime_pay: otPayFor(ot, otHours, hourlyRate, st), worked_minutes: Math.round(worked) };
+      absence_deduction: round2(absentMoney), late_deduction: round2(lateOnly + earlyMoney + partialTotal),
+      // الإضافي بيتحسب من أجر ساعة المرتب الأساسي بس (زي كشف المرتب) — قبل كده كانت اللوحة بتحسبه من الأساسي + البدلات فبيطلع أعلى من المرتب
+      overtime_minutes: Math.round(otHours * 60), overtime_pay: otPayFor(ot, otHours, endRates.basicHourly, st), worked_minutes: Math.round(worked) };
   });
   const ids = new Set(users.map((u) => u.id));
   const adj = (await db.all('SELECT user_id,month,kind,amount FROM adjustments WHERE month BETWEEN ? AND ?', from.slice(0, 7), to.slice(0, 7))).filter((a) => ids.has(a.user_id));

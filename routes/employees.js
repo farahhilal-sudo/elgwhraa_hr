@@ -13,7 +13,7 @@ const { PERMISSIONS } = require('../src/constants');
 
 
 /* ----- الموظفون ----- */
-const EMP_FIELDS = ['name', 'job_title', 'department', 'phone', 'base_salary', 'allowances', 'shift_start', 'shift_end', 'hire_date', 'annual_leave_days', 'nationality', 'manager_id', 'leave_profile_id', 'employee_code', 'birth_date', 'gender', 'marital_status', 'national_id', 'email'];
+const EMP_FIELDS = ['name', 'job_title', 'department', 'phone', 'base_salary', 'allowances', 'shift_start', 'shift_end', 'hire_date', 'annual_leave_days', 'nationality', 'manager_id', 'leave_profile_id', 'schedule_id', 'employee_code', 'birth_date', 'gender', 'marital_status', 'national_id', 'email'];
 function validateEmp(b, partial) {
   if (!partial && (!b.name || !b.username || !b.password)) return 'الاسم واسم المستخدم وكلمة المرور مطلوبين';
   if (b.password !== undefined && String(b.password).length < 6) return 'كلمة المرور 6 أحرف على الأقل';
@@ -96,8 +96,8 @@ app.post('/api/employees', auth, need('employees.manage'), wrap(async (req, res)
   const id = await db.insert(`INSERT INTO users(name,username,password_hash,job_title,department,phone,base_salary,allowances,shift_start,shift_end,hire_date,annual_leave_days,is_admin,location_ids)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, String(b.name).trim().slice(0, 80), String(b.username).trim(), bcrypt.hashSync(String(b.password), 10), String(b.job_title || '').slice(0, 80), String(b.department || '').slice(0, 80), String(b.phone || '').slice(0, 30),
     Number(b.base_salary) || 0, Number(b.allowances) || 0, b.shift_start || '09:00', b.shift_end || '17:00', b.hire_date || tzParts().date, (Number.isInteger(parseInt(b.annual_leave_days, 10)) ? parseInt(b.annual_leave_days, 10) : 21), b.role === 'admin' ? 1 : 0, JSON.stringify(locIds));
-  await db.run('UPDATE users SET nationality=?, manager_id=?, employee_code=?, birth_date=?, gender=?, marital_status=?, national_id=?, email=? WHERE id=?',
-    String(b.nationality || '').slice(0, 40), toId(b.manager_id), code, b.birth_date || '', b.gender || '', b.marital_status || '', String(b.national_id || '').trim().slice(0, 30), String(b.email || '').trim().slice(0, 100), id);
+  await db.run('UPDATE users SET nationality=?, manager_id=?, employee_code=?, birth_date=?, gender=?, marital_status=?, national_id=?, email=?, schedule_id=? WHERE id=?',
+    String(b.nationality || '').slice(0, 40), toId(b.manager_id), code, b.birth_date || '', b.gender || '', b.marital_status || '', String(b.national_id || '').trim().slice(0, 30), String(b.email || '').trim().slice(0, 100), toId(b.schedule_id), id);
   if (defaultPw) await db.run('UPDATE users SET must_change=0 WHERE id=?', id);
   if (b.emp_cfg && typeof b.emp_cfg === 'object') await db.run('UPDATE users SET emp_cfg=? WHERE id=?', JSON.stringify(b.emp_cfg).slice(0, 8000), id);
   await audit(req, 'employee.create', String(b.username).trim(), b.role === 'admin' ? 'role=admin' : '');
@@ -116,8 +116,10 @@ app.put('/api/employees/:id', auth, need('employees.manage'), wrap(async (req, r
   for (const f of EMP_FIELDS) {
     if (b[f] === undefined) continue;
     sets.push(`${f}=?`);
-    vals.push(['base_salary', 'allowances'].includes(f) ? Number(b[f]) : f === 'annual_leave_days' ? parseInt(b[f], 10) : f === 'manager_id' ? (toId(b[f]) === u.id ? null : toId(b[f])) : f === 'leave_profile_id' ? toId(b[f]) : f === 'nationality' ? String(b[f]).slice(0, 40) : f === 'employee_code' ? String(b[f]).trim().slice(0, 30) : f === 'national_id' ? String(b[f]).trim().slice(0, 30) : f === 'email' ? String(b[f]).trim().slice(0, 100) : (typeof b[f] === 'string' ? b[f].trim().slice(0, 100) : b[f]));
+    vals.push(['base_salary', 'allowances'].includes(f) ? Number(b[f]) : f === 'annual_leave_days' ? parseInt(b[f], 10) : f === 'manager_id' ? (toId(b[f]) === u.id ? null : toId(b[f])) : f === 'leave_profile_id' || f === 'schedule_id' ? toId(b[f]) : f === 'nationality' ? String(b[f]).slice(0, 40) : f === 'employee_code' ? String(b[f]).trim().slice(0, 30) : f === 'national_id' ? String(b[f]).trim().slice(0, 30) : f === 'email' ? String(b[f]).trim().slice(0, 100) : (typeof b[f] === 'string' ? b[f].trim().slice(0, 100) : b[f]));
   }
+  // تغيير مواعيد الدوام يدوي (من غير اختيار موعد عمل) بيفك الربط بالموعد القديم؛ بعدها السياسة بتتحدد بمطابقة البداية والنهاية زي الأول
+  if (b.schedule_id === undefined && (b.shift_start !== undefined || b.shift_end !== undefined) && u.schedule_id) sets.push('schedule_id=NULL');
   if (b.location_ids !== undefined) {
     const ids = parseIds(JSON.stringify(b.location_ids));
     const ok = ids.length ? (await db.all('SELECT id FROM work_locations WHERE id = ANY(?::int[])', ids)).map((r) => r.id) : [];

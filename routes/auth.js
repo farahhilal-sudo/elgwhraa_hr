@@ -8,6 +8,7 @@ const { USERNAME_RE, allowedLocations, audit, limited, notifyManagers, publicUse
 const { getJwtSecret, settings, tzParts } = require('../src/bootstrap');
 const { MGR_TYPES, PERMISSIONS, REQUEST_TYPES } = require('../src/constants');
 const { getPolicyCtx, graceOf } = require('../src/payroll-engine');
+const { payConfig } = require('../src/pay-rates');
 
 
 // محاولات الدخول الفاشلة
@@ -97,6 +98,7 @@ app.get('/api/me', auth, wrap(async (req, res) => {
     settings: {
       company_name: st.company_name, face_threshold: parseFloat(st.face_threshold),
       weekend_days: st.weekend_days, grace_minutes: graceOf(req.user, st, await getPolicyCtx()),
+      adjust_days_divisor: payConfig(st).adjDivisor, // قيمة اليوم للمكافآت والجزاءات (بيستخدمها التطبيق في حساب البنود بالأيام/الساعات)
       needs_geo: locs.length > 0, locations: locs.map((l) => l.name),
     },
   });

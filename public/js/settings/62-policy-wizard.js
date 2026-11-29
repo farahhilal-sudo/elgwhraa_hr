@@ -156,7 +156,7 @@ function penaltySteps() {
     const sal = root.querySelector('#pcs'), hrs = root.querySelector('#pch'), mn = root.querySelector('#pcm'), res = root.querySelector('#pcr');
     if (sal) {
       const calc = () => {
-        const daily = Number(sal.value) / 30, hourly = daily / (Number(hrs.value) || 8), m = Number(mn.value);
+        const daily = Number(sal.value) / wageDaysFor(SETV), hourly = daily / (Number(hrs.value) || 8), m = Number(mn.value);
         res.textContent = !(Number(sal.value) > 0) || !(m > 0) ? '' : m <= (Number(d.grace) || 0) ? 'لا يوجد خصم (داخل السماحية)' : `الخصم: ${money(polLateCalc(d, m, daily, hourly))} جنيه`;
       };
       [sal, hrs, mn].forEach((x) => (x.oninput = calc)); calc();

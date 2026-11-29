@@ -1,6 +1,6 @@
 'use strict';
 /* routes/attendance-tabs.js — تابات الحضور: الجزاءات (وإعفاؤها من المرتب) وتقويم العمل وسجل رصيد الإجازات */
-const { eachDay, isDate, isMonth, monthRange, toMin } = require('../lib/utils');
+const { eachDay, isDate, isMonth, monthRange, shiftMinutes } = require('../lib/utils');
 const { auth, need, wrap } = require('../src/middleware');
 const { settings, tzParts } = require('../src/bootstrap');
 const { round2, toId } = require('../src/helpers');
@@ -8,6 +8,7 @@ const { db } = require('../src/db');
 const { REQUEST_TYPES } = require('../src/constants');
 const { dashData, dashRange, dashUsers, isWeekendDay } = require('../src/dash-data');
 const { getPolicyCtx, getTiers, holidayMap, policiesFor, policyLate, profileOf } = require('../src/payroll-engine');
+const { userRates } = require('../src/pay-rates');
 
 module.exports = function register(app) {
 // جزاءات الحضور (غياب/تأخير/انصراف مبكر) يوم بيوم، مع حالة التطبيق على المرتب (بنفس سياسات الجزاءات والعطلات)
@@ -24,17 +25,20 @@ const penHandler = wrap(async (req, res) => {
     const inf = info.find((x) => x.u.id === u.id), at = att.get(u.id + '|' + d);
     const orig = { value, unit };
     if (f && f.ov_value !== null && f.ov_value !== undefined) { value = Number(f.ov_value); unit = UNIT_AR[f.ov_unit] || 'الأيام'; }
-    const amount = round2(unit === 'الأيام' ? value * inf.dailyRate : unit === 'الساعات' ? value * inf.hourlyRate : unit === 'الدقائق' ? (value / 60) * inf.hourlyRate : value);
+    const rt = inf.ratesAt(d.slice(0, 7)); // أجر اليوم حسب عدد أيام شهر اليوم ده
+    const amount = round2(unit === 'الأيام' ? value * rt.dailyRate : unit === 'الساعات' ? value * rt.hourlyRate : unit === 'الدقائق' ? (value / 60) * rt.hourlyRate : value);
     rows.push({ user_id: u.id, user_name: u.name, department: u.department || '', date: d, kind, reason, value, unit, amount, edited: !!(f && f.ov_value !== null && f.ov_value !== undefined), orig_value: orig.value, orig_unit: orig.unit, check_in: at ? at.check_in : null, check_out: at ? at.check_out : null, from: 'المرتب', applied: f ? !!f.applied : true, by: f ? f.by_name : '', at: f ? f.at : null, note: f ? f.note : '' });
   };
   const info = users.map((u) => {
     const { pen } = policiesFor(u, pctx), prof = profileOf(u, pctx), ub = prof && prof.break_paid === false ? Math.max(0, Number(prof.break_min) || 0) : 0;
-    const dailyRate = ((Number(u.base_salary) || 0) + (Number(u.allowances) || 0)) / 30, hourlyRate = dailyRate / Math.max(1, (toMin(u.shift_end) - toMin(u.shift_start) - ub) / 60);
-    return { u, pen, dailyRate, hourlyRate, grace: pen && Number.isFinite(Number(pen.grace)) ? Number(pen.grace) : null };
+    // (shiftMinutes بتدعم الوردية الليلية؛ قبل كده الوردية اللي بتعدّي منتصف الليل كانت بتطلع ساعة واحدة فأجر الساعة بيتضخّم)
+    const shiftHours = Math.max(1, (shiftMinutes(u.shift_start, u.shift_end) - ub) / 60);
+    return { u, pen, ratesAt: (m) => userRates(u, m, st, shiftHours), grace: pen && Number.isFinite(Number(pen.grace)) ? Number(pen.grace) : null };
   });
   for (const d of eachDay(from, to < today ? to : today)) {
     if (isWeekendDay(st, d) || hmap.has(d)) continue;
-    for (const { u, pen, dailyRate, hourlyRate, grace } of info) {
+    for (const { u, pen, ratesAt, grace } of info) {
+      const { dailyRate, hourlyRate } = ratesAt(d.slice(0, 7));
       if (d < u.hire_date) continue;
       const a = att.get(u.id + '|' + d);
       if (a && a.check_in) {

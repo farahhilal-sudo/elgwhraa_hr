@@ -3,6 +3,7 @@
 const { db } = require('./db');
 const { settings, tzParts } = require('./bootstrap');
 const { notifyManagers } = require('./helpers');
+const { adjustmentAmount } = require('./pay-rates');
 
 const PRIORITIES = { low: 'منخفض', medium: 'متوسط', high: 'مرتفع', urgent: 'عاجل' };
 const STATUSES = { todo: 'للتنفيذ', doing: 'قيد التنفيذ', done: 'مكتمل' };
@@ -20,8 +21,8 @@ async function checkTaskPenalty(t, st, today = tzParts().date) {
   const u = await db.get('SELECT * FROM users WHERE id=? AND active=1 AND is_admin=0', t.assignee_id);
   if (!u) return null;
   const days = Number(st.task_penalty_days);
-  const daily = ((Number(u.base_salary) || 0) + (Number(u.allowances) || 0)) / 30;
-  const amount = Math.round((days > 0 ? days : 0) * daily * 100) / 100;
+  // جزاء بالأيام: قيمة اليوم = (الأساسي + البدلات) ÷ مقسوم الجزاءات والمكافآت (26 افتراضياً)
+  const amount = adjustmentAmount(u, days > 0 ? days : 0, 'both', st);
   if (!(amount > 0)) return null;
   // حجز المهمة الأول (UPDATE شرطي) عشان مفيش طلبين لو اتنفّذ الفحص مرتين في نفس الوقت
   const claim = await db.run('UPDATE tasks SET penalty_req_id=0 WHERE id=? AND penalty_req_id IS NULL', t.id);

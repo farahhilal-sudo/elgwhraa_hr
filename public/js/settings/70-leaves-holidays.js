@@ -32,7 +32,7 @@ HELP.compensation_rule = {
   details: ['قاعدة التعويض', 'بتحدد إيه اللي الموظف بياخده لو اشتغل في يوم المفروض يكون إجازة. بتتطبق في حساب المرتب الشهري.', 'أول قاعدة مفعّلة مطابقة هي اللي بتتطبق: المحددة (عطلة/أسبوعية) قبل «الاثنين».'],
   applies: ['بتنطبق على', 'العطلات الرسمية: الأيام المسجّلة في «العطلات الرسمية». الإجازة الأسبوعية: أيام الويك إند من الإعدادات المتنوعة. الاثنين: أي يوم من النوعين.', null],
   ckind: ['شكل التعويض', 'أجر إضافي: بيتضاف للمرتب (أجر اليوم × المعامل). يوم إجازة بدل: بيتسجل للموظف رصيد أيام بدل بتظهر في كشف المرتب.', null],
-  cfactor: ['معامل أجر اليوم', 'أجر اليوم = المرتب الأساسي ÷ 30. المعامل 2 يعني الموظف بياخد أجر يومين عن اليوم اللي اشتغله.', null],
+  cfactor: ['معامل أجر اليوم', 'أجر اليوم = إجمالي المرتب (الأساسي + البدلات) ÷ عدد أيام الشهر. المعامل 2 يعني الموظف بياخد أجر يومين عن اليوم اللي اشتغله.', null],
   csim: ['جرّب حساب', 'اكتب مرتب وشوف قيمة التعويض عن يوم عمل واحد.', null],
   cdays: ['أيام الإجازة البدل', 'عدد أيام الإجازة اللي الموظف يكسبها عن كل يوم اشتغله في العطلة.', null],
   cmin: ['الحد الأدنى لساعات العمل', 'التعويض مش بيتطبق إلا لو الموظف سجّل حضور وانصراف وساعاته وصلت للحد ده. 0 = أي يوم فيه تسجيل حضور.', null],
@@ -103,7 +103,7 @@ const ATT_DEF = {
     : `<div class="pwfld" data-help="cfactor"><label class="lbl">معامل أجر اليوم</label>${pwStep('data-k="factor"', d.factor, 0.25, 0.25, 10)}</div>
           <div class="pwcalc" data-help="csim"><b>جرّب حساب</b><div class="ufld"><input type="number" id="csal" min="0" step="100" value="6000"><span>مرتب</span></div><div id="cres" class="pwres"></div></div>`}
           <div class="pwfld" data-help="cmin"><label class="lbl">الحد الأدنى لساعات العمل</label>${pwNum('min="0" max="24" step="0.5" data-k="min_hours"', d.min_hours, 'ساعة')}</div>`,
-        on: (root, d) => { const s = root.querySelector('#csal'), r = root.querySelector('#cres'); if (!s) return; const c = () => { const day = (Number(s.value) || 0) / 30; r.innerHTML = `أجر اليوم ${money(day)} ← تعويض اليوم الواحد <b>${money(day * (Number(d.factor) || 0))}</b>`; }; s.addEventListener('input', c); root.querySelectorAll('[data-k="factor"],[data-sp]').forEach((i) => i.addEventListener(i.dataset.sp ? 'click' : 'input', () => setTimeout(c, 0))); c(); },
+        on: (root, d) => { const s = root.querySelector('#csal'), r = root.querySelector('#cres'); if (!s) return; const c = () => { const day = (Number(s.value) || 0) / wageDaysFor(SETV); r.innerHTML = `أجر اليوم ${money(day)} ← تعويض اليوم الواحد <b>${money(day * (Number(d.factor) || 0))}</b>`; }; s.addEventListener('input', c); root.querySelectorAll('[data-k="factor"],[data-sp]').forEach((i) => i.addEventListener(i.dataset.sp ? 'click' : 'input', () => setTimeout(c, 0))); c(); },
         check: (d) => (d.mode === 'time_off' ? (!(Number(d.days) > 0) || Number(d.days) > 5 ? 'أيام الإجازة البدل بين 0.5 و 5' : null) : (!(Number(d.factor) > 0) || Number(d.factor) > 10 ? 'معامل أجر اليوم بين 0.25 و 10' : null)) || (Number(d.min_hours) < 0 || Number(d.min_hours) > 24 ? 'ساعات العمل بين 0 و 24' : null) },
     ],
   },

@@ -15,6 +15,7 @@ async function renderSettings(view, top) {
     SETV = await api('/settings');
     if (cur === 'offices') await catalog(body, officesSpec());
     else if (cur === 'schedule') await catalog(body, schedSpec());
+    else if (cur === 'payroll_calc') await payrollCalcPage(body);
     else if (cur === 'payroll_preset') await catalog(body, presetSpec());
     else if (cur === 'penalty') await catalog(body, policySpec('penalty_policy'));
     else if (cur === 'overtime') await catalog(body, policySpec('overtime_policy'));
