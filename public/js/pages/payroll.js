@@ -53,8 +53,8 @@ PAGES.payroll = async (view) => {
       ['الأساسي', 'tb', (r) => money(r.accrued_basic), () => money(tot('accrued_basic'))],
       ['البدلات', 'tb', (r) => money(r.accrued_allowances), () => money(tot('accrued_allowances')), (r) => `${money(r.accrued_allowances)}${r.allowances > 0 ? info('al', r) : ''}`],
       ['الإجمالي', 'tb', (r) => money(earned(r)), () => money(rows.reduce((x, r) => x + earned(r), 0))],
-      ['العلاوات', 'tg', (r) => money(r.bonuses), () => money(tot('bonuses'))],
-      ['الوقت الإضافي', 'tg', (r) => money(r.overtime_pay), () => money(tot('overtime_pay'))],
+      ['العلاوات', 'tg', (r) => money(r.bonuses), () => money(tot('bonuses')), (r) => `${money(r.bonuses)}${r.bonuses > 0 ? info('bo', r) : ''}`],
+      ['الوقت الإضافي', 'tg', (r) => money(r.overtime_pay), () => money(tot('overtime_pay')), (r) => `${money(r.overtime_pay)}${r.overtime_pay > 0 ? info('ot', r) : ''}`],
       ['غير ذلك', 'tg', (r) => money(r.compensation_pay || 0), () => money(tot('compensation_pay'))],
       ['الجزاءات', 'tp', (r) => money(penAll(r)), () => money(rows.reduce((x, r) => x + penAll(r), 0)), (r) => `${money(penAll(r))}${penAll(r) > 0 ? info('pen', r) : ''}`],
       ['اجتماعي', 'tp', (r) => money(mk(r, 'social')), () => money(rows.reduce((x, r) => x + mk(r, 'social'), 0)), (r) => pen(r, 'social')],
@@ -90,6 +90,8 @@ PAGES.payroll = async (view) => {
     view.querySelectorAll('[data-inf]').forEach((b) => (b.onclick = () => {
       const [k, id] = b.dataset.inf.split(':'), r = data.rows.find((x) => String(x.user_id) === id);
       if (k === 'pen') return penModal(r, data.month, load);
+      if (k === 'ot') return otModal(r, data.month);
+      if (k === 'bo') return bonusModal(r, data.month);
       if (k === 'lo') return modal(`<h3>أقساط القروض</h3><p class="muted small" style="margin:0 0 10px"><b>${esc(r.name)}</b> · بتتخصم آخر يوم في الشهر</p><div class="tablewrap"><table class="ptinfo"><tr><th>القرض</th><th>القسط</th><th>تاريخ الاستحقاق</th><th>المبلغ</th></tr>${(r.loan_items || []).map((x) => `<tr><td>${esc(x.name)}</td><td>${x.n} من ${x.of}</td><td dir="ltr">${x.due}</td><td>${money(x.amount)}</td></tr>`).join('')}<tr class="tot"><td colspan="3">الإجمالي</td><td>${money(r.loan_deduction)}</td></tr></table></div><div class="actions" style="margin-top:12px"><button class="btn alt" data-close>إغلاق</button></div>`);
       const head = `<h3>${k === 'pen' ? 'الجزاءات' : 'البدلات'}</h3><p class="muted small" style="margin:0 0 10px"><b>${esc(r.name)}</b> · ${MONTHS_AR[Number(mm) - 1]} ${yy}</p>`;
       let body;
@@ -112,7 +114,16 @@ PAGES.payroll = async (view) => {
     view.querySelectorAll('[data-pay]').forEach((b) => (b.onclick = () => { if (confirm('تسجيل صرف مرتب الموظف لشهر ' + data.month + '؟ هيتقفل الكشف ومش هينفع تضيف عليه بنود.')) run(b, async () => { await api('/payroll/pay', 'POST', { user_id: b.dataset.pay, month: data.month }); toast('تم تسجيل الصرف'); load(); }); }));
     view.querySelectorAll('[data-unpay]').forEach((b) => (b.onclick = () => { if (confirm('إلغاء صرف المرتب؟ هيتحسب الشهر من جديد.')) run(b, async () => { await api('/payroll/unpay', 'POST', { user_id: b.dataset.unpay, month: data.month }); toast('تم إلغاء الصرف'); load(); }); }));
     $('#payall').onclick = () => { const ids = selRows().filter((r) => !r.paid).map((r) => r.user_id); if (ids.length && confirm(`تسجيل صرف مرتبات ${ids.length} موظف لشهر ${data.month}؟`)) run($('#payall'), async () => { const x = await api('/payroll/pay', 'POST', { user_ids: ids, month: data.month }); ids.forEach((i) => sel.delete(i)); toast(`تم صرف ${x.paid} مرتب`); load(); }); };
-    $('#exp').onclick = () => csv(`payroll-${data.month}.csv`, [['الموظف', ...cols.map((c) => c[0]), 'الحالة'], ...rows.map((r) => [r.name, ...cols.map((c) => c[2](r)), r.paid ? 'مدفوع' : 'غير مدفوع']), ['الإجمالي', ...cols.map((c) => c[3]())]]);
+    const CAT = [
+      { k: 'basic', l: 'المرتب الأساسي', v: (r) => r.base_salary, on: 1 },
+      { g: 'إضافة', k: 'allow', l: 'البدلات', v: (r) => r.accrued_allowances }, { g: 'إضافة', k: 'bonus', l: 'العلاوات', v: (r) => r.bonuses },
+      { g: 'إضافة', k: 'ot', l: 'الوقت الإضافي', v: (r) => r.overtime_pay }, { g: 'إضافة', k: 'comp', l: 'غير ذلك (تعويضات)', v: (r) => r.compensation_pay || 0 }, { g: 'إضافة', k: 'gross', l: 'الإجمالي', v: (r) => r.gross },
+      { g: 'الخصومات', k: 'pen', l: 'الجزاءات', v: (r) => penAll(r) }, { g: 'الخصومات', k: 'late', l: 'خصم التأخير', v: (r) => r.late_deduction || 0 }, { g: 'الخصومات', k: 'abs', l: 'خصم الغياب', v: (r) => r.absence_deduction || 0 },
+      { g: 'الخصومات', k: 'soc', l: 'اجتماعي', v: (r) => mk(r, 'social') }, { g: 'الخصومات', k: 'med', l: 'طبي', v: (r) => mk(r, 'medical') }, { g: 'الخصومات', k: 'tax', l: 'الضرائب', v: (r) => mk(r, 'tax') }, { g: 'الخصومات', k: 'oth', l: 'أخرى', v: (r) => mk(r, 'other') }, { g: 'الخصومات', k: 'ded', l: 'إجمالي الخصومات', v: (r) => r.total_deductions },
+      { k: 'loans', l: 'قروض', v: (r) => r.loan_remaining || 0, on: 1 }, { k: 'inst', l: 'أقساط', v: (r) => r.loan_deduction || 0, on: 1 },
+      { k: 'net', l: 'صافي المرتب', v: (r) => r.net, on: 1 }, { k: 'st', l: 'الحالة', v: (r) => (r.paid ? 'مدفوع' : r.locked ? 'مقفول' : 'غير مدفوع') },
+    ];
+    $('#exp').onclick = () => payExport(CAT, selRows().length ? selRows() : rows, selRows().length > 0, data.month);
   };
   load();
 };
@@ -179,4 +190,71 @@ async function penModal(r, month, done) {
     };
   };
   draw();
+}
+
+/* --- نافذة «تصدير تقرير المرتبات»: اختيار الأعمدة وتنزيل Excel بالأعمدة المختارة بس --- */
+const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* تجاهل */ } };
+function payExport(CAT, targets, isSel, month) {
+  const all = CAT.map((c) => c.k), def = CAT.filter((c) => c.on).map((c) => c.k);
+  let pick = new Set(lsGet('payExpCols', def).filter((k) => all.includes(k)));
+  const tpls = () => lsGet('payExpTpls', {});
+  const groups = [...new Set(CAT.map((c) => c.g).filter(Boolean))];
+  const box = (k, l, cls = '') => `<label class="pxc ${cls}"><input type="checkbox" data-k="${k}"><i></i><span>${esc(l)}</span></label>`;
+  const body = () => CAT.filter((c) => c.k === 'basic').map((c) => box(c.k, c.l)).join('')
+    + groups.map((g) => `<div class="pxg">${box('g:' + g, g)}<div class="pxsub">${CAT.filter((c) => c.g === g).map((c) => box(c.k, c.l)).join('')}</div></div>`).join('')
+    + CAT.filter((c) => ['loans', 'inst', 'net', 'st'].includes(c.k)).map((c) => box(c.k, c.l)).join('');
+  const o = modal(`<div class="pmh"><h3>تصدير تقرير المرتبات</h3><button class="pmx" data-close aria-label="إغلاق">✕</button></div>
+    <div class="pxb"><label class="pxl">تصدير القالب<select id="pxt"></select></label>
+      <div class="pxbox">${body()}</div>
+      <div class="pxnote small muted" id="pxn"></div></div>
+    <div class="pxf"><button class="btn" id="pxgo">تصدير</button><button class="btn alt" id="pxsv" type="button">حفظ الاختيار كقالب</button></div>`);
+  o.querySelector('.modal').classList.add('pxm');
+  const paint = () => {
+    o.querySelectorAll('input[data-k]').forEach((i) => {
+      const k = i.dataset.k;
+      if (k.startsWith('g:')) { const ks = CAT.filter((c) => c.g === k.slice(2)).map((c) => c.k), n = ks.filter((x) => pick.has(x)).length; i.checked = n === ks.length; i.indeterminate = n > 0 && n < ks.length; } else i.checked = pick.has(k);
+    });
+    $('#pxn', o).textContent = `هيتصدّر ${targets.length} موظف ${isSel ? '(المحددين فقط)' : '(حسب المرشحات الحالية)'} · ${pick.size} عمود`;
+    $('#pxgo', o).disabled = !pick.size || !targets.length;
+  };
+  const fillTpl = (sel = '') => { const t = tpls(); $('#pxt', o).innerHTML = `<option value="">تحديد خيار</option><option value="@def" ${sel === '@def' ? 'selected' : ''}>الافتراضي</option><option value="@all" ${sel === '@all' ? 'selected' : ''}>كل الأعمدة</option>${Object.keys(t).map((n) => `<option value="${esc(n)}" ${sel === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}`; };
+  fillTpl(); paint();
+  $('#pxt', o).onchange = (e) => { const v = e.target.value; if (!v) return; pick = new Set(v === '@def' ? def : v === '@all' ? all : (tpls()[v] || []).filter((k) => all.includes(k))); paint(); };
+  o.querySelectorAll('input[data-k]').forEach((i) => (i.onchange = () => {
+    const k = i.dataset.k, ks = k.startsWith('g:') ? CAT.filter((c) => c.g === k.slice(2)).map((c) => c.k) : [k];
+    ks.forEach((x) => (i.checked ? pick.add(x) : pick.delete(x))); paint();
+  }));
+  $('#pxsv', o).onclick = () => { const n = prompt('اسم القالب'); if (!n || !n.trim()) return; const t = tpls(); t[n.trim()] = all.filter((k) => pick.has(k)); lsSet('payExpTpls', t); fillTpl(n.trim()); toast('تم حفظ القالب'); };
+  $('#pxgo', o).onclick = () => {
+    const cols = CAT.filter((c) => pick.has(c.k)); lsSet('payExpCols', cols.map((c) => c.k));
+    const num = (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v);
+    XL.download(`Company_Payroll_Report_${attStamp()}.xlsx`, { noTitle: true, plain: true, ltr: true, sheet: 'Worksheet',
+      headers: ['الاسم', 'المكتب', 'المنصب', 'القسم', 'كود الموظف', ...cols.map((c) => c.l), 'طريقة الدفع', 'معلومات الدفع', 'الفترات النشطة'],
+      widths: [40, 16, 19, 19, 15, ...cols.map(() => 19), 14, 16, 34],
+      rows: targets.map((r) => [r.name, r.office || '', r.job_title || '', r.department || '', r.employee_code || '', ...cols.map((c) => num(c.v(r))), 'نقدي', '-', `From: ${r.active_from || ''} To: ${r.active_to || ''}`]) });
+    o.close(); toast('تم تصدير التقرير');
+  };
+}
+
+/* تفاصيل الوقت الإضافي (علامة ! جنب الوقت الإضافي) */
+function otModal(r, month) {
+  const dm = (d) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`, last = r.overtime_items && r.overtime_items.length ? r.overtime_items[0].pay_date : `${month}-01`;
+  const L = r.overtime_items || [];
+  const o = modal(`<div class="pmh"><h3>الوقت الإضافي</h3><button class="pmx" data-close aria-label="إغلاق">✕</button></div>
+    <div class="pmname"><b>${esc(r.name)}</b><span dir="ltr">${last}</span></div>
+    <div class="pmbody"><table class="pmt"><thead><tr><th>اليوم</th><th>الفترة الزمنية</th><th>الوقت الإضافي المستحق الدفع</th><th>المبلغ</th><th>قُبل بواسطة</th><th>يُدفع للموظف في</th><th>المرتبات</th></tr></thead><tbody>
+    ${L.map((x) => `<tr><td dir="ltr">${dm(x.date)}</td><td dir="ltr">M ${x.minutes}</td><td dir="ltr">M ${x.pay_minutes}</td><td>${money(x.amount)}</td><td>${esc(x.by || '—')}</td><td dir="ltr">${dm(x.pay_date)}</td><td dir="ltr">${dm(x.pay_date)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا توجد تفاصيل</td></tr>'}
+    </tbody></table></div><div class="pmfoot"><span class="muted">إجمالي الوقت الإضافي</span><b>${money(r.overtime_pay)}</b></div>`);
+  o.querySelector('.modal').classList.add('pmodal');
+}
+/* تفاصيل العلاوات (علامة ! جنب العلاوات) */
+function bonusModal(r, month) {
+  const L = (r.adjustments || []).filter((a) => a.kind === 'bonus'), dm = (d) => (d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` : '—');
+  const o = modal(`<div class="pmh"><h3>العلاوات</h3><button class="pmx" data-close aria-label="إغلاق">✕</button></div>
+    <div class="pmname"><b>${esc(r.name)}</b><span dir="ltr">${month}</span></div>
+    <div class="pmbody"><table class="pmt"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th></tr></thead><tbody>
+    ${L.map((a) => `<tr><td dir="ltr">${dm(String(a.created_at || '').slice(0, 10))}</td><td>${money(a.amount)}</td><td>${esc(a.reason || '—')}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">لا توجد علاوات</td></tr>'}
+    </tbody></table></div><div class="pmfoot"><span class="muted">إجمالي العلاوات</span><b>${money(r.bonuses)}</b></div>`);
+  o.querySelector('.modal').classList.add('pmodal');
 }

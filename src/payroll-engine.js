@@ -157,9 +157,10 @@ async function computeMonth(user, month, st, tiers = []) {
   const occ = occurrences();
   const covered = new Set();
   let overtimeHours = 0, permissionHours = 0;
+  const otRaw = []; // طلبات الإضافي المحسوبة (للتفاصيل في صفحة المرتبات)
   for (const r of reqs) {
     if (LEAVE_TYPES.includes(r.type)) for (const d of eachDay(r.from_date, r.to_date)) covered.add(d);
-    if (r.type === 'overtime' && !skipOt && r.from_date >= first && r.from_date <= last) overtimeHours += policyOvertime(ot, r.hours || 0);
+    if (r.type === 'overtime' && !skipOt && r.from_date >= first && r.from_date <= last) { const ph = policyOvertime(ot, r.hours || 0); overtimeHours += ph; otRaw.push({ r, ph }); }
     if (r.type === 'permission' && r.from_date >= first && r.from_date <= last) permissionHours += r.hours || 0;
   }
   // ملف الإجازة والاستراحة: لو الاستراحة غير مدفوعة بتتشال من ساعات الوردية المدفوعة (بيرتفع أجر الساعة)
@@ -236,6 +237,9 @@ async function computeMonth(user, month, st, tiers = []) {
   const lateDeduction = round2(lateOnly + earlyDeduction + partialTotal + lateOvMoney + earlyOvMoney);
   const absenceDeduction = round2(absentMoney);
   const overtimePay = otPayFor(ot, overtimeHours, basicHourly, st);
+  const dIds = [...new Set(otRaw.map((x) => x.r.decided_by).filter(Boolean))];
+  const dNames = dIds.length ? Object.fromEntries((await db.all('SELECT id,name FROM users WHERE id = ANY(?::int[])', dIds)).map((u) => [u.id, u.name])) : {};
+  const overtimeItems = otRaw.sort((a, b) => (a.r.from_date < b.r.from_date ? -1 : 1)).map(({ r, ph }) => ({ date: r.from_date, minutes: Math.round((r.hours || 0) * 60), pay_minutes: Math.round(ph * 60), amount: otPayFor(ot, ph, basicHourly, st), by: r.decided_by ? dNames[r.decided_by] || '' : 'اعتماد تلقائي', pay_date: last }));
   const sumKind = (k) => round2(adj.filter((a) => a.kind === k).reduce((s, a) => s + a.amount, 0));
   const bonuses = sumKind('bonus'), manualDeductions = sumKind('deduction'), penalties = sumKind('penalty');
   const sumCat = (c) => round2(adj.filter((x) => x.kind === 'deduction' && (x.category || '') === c).reduce((t, x) => t + x.amount, 0));
@@ -268,7 +272,7 @@ async function computeMonth(user, month, st, tiers = []) {
     late_days: lateDays, late_minutes: lateMinutes, early_minutes: earlyMinutes, partial_days: partialDays, overtime_hours: overtimeHours, permission_hours: permissionHours,
     penalty_policy: pen ? pen.name : null, overtime_policy: ot ? ot.name : null, leave_profile: prof ? prof.name : null,
     holiday_days: holidayDays, off_days_worked: offDaysWorked, comp_days: compDays, compensation_pay: compensationPay,
-    overtime_pay: overtimePay, bonuses, late_deduction: lateDeduction, absence_deduction: absenceDeduction,
+    overtime_pay: overtimePay, overtime_items: overtimeItems, bonuses, late_deduction: lateDeduction, absence_deduction: absenceDeduction,
     manual_deductions: manualDeductions, manual_social: manualSocial, manual_medical: manualMedical, manual_tax: manualTax, manual_other: manualOther, penalties, loan_deduction: loanDeduction, loan_items: loanItems, gross, total_deductions: totalDeductions,
     net: round2(gross - totalDeductions), adjustments: adj,
   };

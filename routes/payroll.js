@@ -8,6 +8,8 @@ const { adminOnly, auth, need, wrap } = require('../src/middleware');
 const { audit, notify, toId } = require('../src/helpers');
 const { monthUsers } = require('../src/shared');
 const { adjustmentAmount } = require('../src/pay-rates');
+const { loanState } = require('../src/loans');
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 
 /* ----- المرتبات والخصومات ----- */
@@ -25,7 +27,20 @@ module.exports = function register(app) {
 app.get('/api/payroll', auth, need('payroll.view'), wrap(async (req, res) => {
   const month = isMonth(req.query.month) ? req.query.month : tzParts().date.slice(0, 7);
   const [st, users, tiers] = await Promise.all([settings(), monthUsers(month), getTiers()]);
-  res.json({ month, ended: monthEnded(month), rows: await Promise.all(users.map((u) => monthRow(u, month, st, tiers))) });
+  const rows = await Promise.all(users.map((u) => monthRow(u, month, st, tiers)));
+  // بيانات إضافية لتقرير Excel: المكتب، الكود، الفترة النشطة، رصيد القروض المتبقي
+  const [locs, loans] = await Promise.all([db.all('SELECT id,name FROM work_locations'), db.all("SELECT * FROM loans WHERE status='active'")]);
+  const [first, last] = monthRange(month), today = tzParts().date, byId = Object.fromEntries(users.map((u) => [u.id, u]));
+  rows.forEach((r) => {
+    const u = byId[r.user_id]; if (!u) return;
+    let ids = []; try { ids = JSON.parse(u.location_ids || '[]'); } catch { /* تجاهل */ }
+    r.office = ids.map((i) => (locs.find((l) => l.id === i) || {}).name).filter(Boolean).join('، ');
+    r.employee_code = u.employee_code || '';
+    r.active_from = u.hire_date && u.hire_date > first ? u.hire_date : first;
+    r.active_to = u.suspended_at && u.suspended_at < last ? u.suspended_at : last;
+    r.loan_remaining = round2(loans.filter((l) => l.user_id === u.id).reduce((t, l) => t + loanState(l, today).remaining, 0));
+  });
+  res.json({ month, ended: monthEnded(month), rows });
 }));
 app.get('/api/payroll/mine', auth, wrap(async (req, res) => {
   const month = isMonth(req.query.month) ? req.query.month : tzParts().date.slice(0, 7);

@@ -83,3 +83,19 @@
 .pm-foot { padding: 14px 18px; border-top: 1px solid var(--line); background: #f9fafb; display: flex; justify-content: flex-start; direction: rtl; }
 .modal .pm-foot .btn { background: #0ea5e9; color: #fff !important; border: 0; padding: 10px 22px; border-radius: 8px; font-size: 13px; }
 @media (max-width: 560px) { .pm-when { flex-direction: column-reverse; } .pm-time { padding: 2px 10px; } }
+
+/* === نافذة تصدير تقرير المرتبات === */
+.modal.pxm { padding: 0; max-width: 520px; overflow: hidden; }
+.pxm .pxb { padding: 16px 18px; display: grid; gap: 12px; max-height: 62vh; overflow-y: auto; }
+.pxl { display: grid; gap: 6px; font-size: 12.5px; } .pxl select { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fff; font-size: 12.5px; }
+.pxbox { border: 1.5px dashed #7dd3fc; background: #f0f9ff; border-radius: 8px; padding: 14px 16px; display: grid; gap: 9px; }
+.pxc { display: flex; align-items: center; gap: 9px; font-size: 12.5px; cursor: pointer; }
+.pxc input { position: absolute; opacity: 0; pointer-events: none; }
+.pxc i { width: 17px; height: 17px; border: 1.5px solid #9ca3af; border-radius: 4px; background: #fff; flex: none; display: grid; place-items: center; }
+.pxc input:checked + i, .pxc input:indeterminate + i { background: #0ea5e9; border-color: #0ea5e9; }
+.pxc input:checked + i::after { content: ''; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
+.pxc input:indeterminate + i::after { content: ''; width: 8px; height: 2px; background: #fff; }
+.pxg { display: grid; gap: 9px; } .pxsub { display: grid; gap: 9px; padding-inline-start: 26px; }
+.pxm .pxnote { text-align: start; }
+.pxf { padding: 12px 18px; border-top: 1px solid var(--line); background: #f9fafb; display: flex; gap: 8px; justify-content: flex-start; }
+.modal .pxf .btn:not(.alt) { background: #0ea5e9; color: #fff !important; border: 0; }
