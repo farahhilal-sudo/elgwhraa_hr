@@ -7,7 +7,8 @@ const { dashData, dashRange, dashUsers, isWeekendDay } = require('../src/dash-da
 const { settings, tzParts } = require('../src/bootstrap');
 const { ALL_TYPES, LEAVE_TYPES, REQUEST_TYPES } = require('../src/constants');
 const { auth, need, wrap } = require('../src/middleware');
-const { getPolicyCtx, getTiers, graceOf, holidayMap, otPayFor, policiesFor, policyLate, policyOvertime, profileOf, tierDeduction } = require('../src/payroll-engine');
+const { getPolicyCtx, getTiers, graceOf, holidayMap, otIgnored, otPayFor, policiesFor, policyOvertime, profileOf, tierDeduction } = require('../src/payroll-engine');
+const { absentDay, occurrences, partialAmount, presentDay } = require('../src/penalty-rules');
 const { userRates } = require('../src/pay-rates');
 
 
@@ -60,33 +61,46 @@ app.get('/api/dash/hourly', auth, need('dashboard.view'), wrap(async (req, res) 
 app.get('/api/dash/agg', auth, need('dashboard.view'), wrap(async (req, res) => {
   const { from, to, today } = dashRange(req.query);
   const [st, tiers, users, pctx] = await Promise.all([settings(), getTiers(), dashUsers(req.query), getPolicyCtx()]);
-  const { att, covered, otReqs } = await dashData(users, from, to);
-  const hmap = holidayMap(pctx, from, to), upto = to < today ? to : today, lateFactor = parseFloat(st.late_factor || 1);
-  const wv = new Set((await db.all('SELECT user_id,date,kind FROM penalty_flags WHERE applied=0 AND date BETWEEN ? AND ?', from, to)).map((f) => `${f.user_id}|${f.date}|${f.kind}`));
+  const upto = to < today ? to : today, lateFactor = parseFloat(st.late_factor || 1);
+  // عدّاد تكرار الجزاءات بيبدأ كل شهر: بنحسب من أول شهر المدى، وبنجمّع بس من بداية المدى
+  const evalFrom = from.slice(0, 7) + '-01', hmap = holidayMap(pctx, evalFrom, to);
+  const { att, covered } = await dashData(users, evalFrom, to);
+  const { otReqs } = await dashData(users, from, to);
+  const fm = new Map((await db.all('SELECT user_id,date,kind,applied,ov_value,ov_unit FROM penalty_flags WHERE date BETWEEN ? AND ?', evalFrom, to)).map((f) => [`${f.user_id}|${f.date}|${f.kind}`, f]));
+  const occ = occurrences();
   const list = users.map((u) => {
-    const { pen, ot } = policiesFor(u, pctx), polGrace = pen && Number.isFinite(Number(pen.grace)) ? Number(pen.grace) : null;
+    const { pen, ot } = policiesFor(u, pctx);
     const prof = profileOf(u, pctx), unpaidBreak = prof && prof.break_paid === false ? Math.max(0, Number(prof.break_min) || 0) : 0;
     const shiftHours = Math.max(1, (shiftMinutes(u.shift_start, u.shift_end) - unpaidBreak) / 60);
     const rateAt = (m) => userRates(u, m, st, shiftHours); // أجر اليوم بيتغير حسب عدد أيام كل شهر في المدى
-    const absFactor = pen ? Number(pen.absence_factor) || 0 : parseFloat(st.absence_factor || 1);
     let absentDays = 0, absentMoney = 0, lateMinutes = 0, earlyMinutes = 0, earlyMoney = 0, tierTotal = 0, partialTotal = 0, worked = 0;
-    if (from <= upto) for (const d of eachDay(from, upto)) {
+    if (evalFrom <= upto) for (const d of eachDay(evalFrom, upto)) {
       if (d < u.hire_date || isWeekendDay(st, d) || hmap.has(d)) continue;
-      const { dailyRate, hourlyRate } = rateAt(d.slice(0, 7));
-      const a = att.get(u.id + '|' + d);
+      const inRange = d >= from, rates = rateAt(d.slice(0, 7)), { dailyRate, hourlyRate } = rates;
+      const a = att.get(u.id + '|' + d), fl = (k) => fm.get(`${u.id}|${d}|${k}`), ym = d.slice(0, 7);
       if (a && a.check_in) {
-        const lm = polGrace !== null && a.late_minutes <= polGrace ? 0 : a.late_minutes;
-        const em = pen && a.early_minutes <= (Number(pen.early_grace) || 0) ? 0 : a.early_minutes;
-        const wl = wv.has(`${u.id}|${d}|late`), we = wv.has(`${u.id}|${d}|early`);
-        if (!wl) lateMinutes += lm; if (!we) { earlyMinutes += em; earlyMoney += (em / 60) * hourlyRate * (pen ? (pen.early_on ? Number(pen.early_factor) || 0 : 0) : lateFactor); }
-        if (lm > 0 && !wl) tierTotal += pen ? policyLate(pen, lm, dailyRate, hourlyRate) : tierDeduction(tiers, lm, dailyRate);
-        if (pen && pen.partial_on && !a.check_out && d < today) partialTotal += pen.partial_kind === 'fixed' ? Number(pen.partial_value) || 0 : (Number(pen.partial_value) || 0) * dailyRate;
-        if (a.check_out) worked += Math.max(0, (new Date(a.check_out) - new Date(a.check_in)) / 60000);
-      } else if (!covered.has(u.id + '|' + d) && d < today && !wv.has(`${u.id}|${d}|absent`)) { absentDays++; absentMoney += dailyRate * absFactor; }
+        if (pen) {
+          const ev = presentDay(pen, { st, flags: { late: fl('late'), early: fl('early') }, late: a.late_minutes, early: a.early_minutes, rates, occ, uid: u.id, ym });
+          if (!inRange) continue;
+          if (ev.late && ev.late.charged && !ev.late.edited) lateMinutes += ev.lm;
+          if (ev.early && ev.early.charged && !ev.early.edited) earlyMinutes += ev.em;
+          for (const [r, isEarly] of [[ev.late, false], [ev.early, true]]) if (r) { if (r.asAbsent) absentMoney += r.amount; else if (isEarly) earlyMoney += r.amount; else tierTotal += r.amount; }
+          if (pen.partial_on && !a.check_out && d < today) partialTotal += partialAmount(pen, dailyRate);
+        } else {
+          if (!inRange) continue;
+          const lm = a.late_minutes, em = a.early_minutes, wl = (fl('late') && !fl('late').applied), we = (fl('early') && !fl('early').applied);
+          if (!wl) lateMinutes += lm; if (!we) { earlyMinutes += em; earlyMoney += (em / 60) * hourlyRate * lateFactor; }
+          if (lm > 0 && !wl) tierTotal += tierDeduction(tiers, lm, dailyRate);
+        }
+        if (inRange && a.check_out) worked += Math.max(0, (new Date(a.check_out) - new Date(a.check_in)) / 60000);
+      } else if (!covered.has(u.id + '|' + d) && d < today) {
+        const f = fl('absent'), ab = absentDay(pen, st, { f, rates, occ, uid: u.id, ym });
+        if (inRange) { if (!(f && !f.applied)) absentDays++; absentMoney += ab.amount; }
+      }
     }
     const endRates = rateAt((to < today ? to : today).slice(0, 7)); // الإضافي مش متسجّل بتاريخ يومه هنا، فبنستخدم أجر آخر شهر في المدى
     const lateOnly = pen ? (pen.late_on ? tierTotal : 0) : (tiers.length ? tierTotal : (lateMinutes / 60) * endRates.hourlyRate * lateFactor);
-    const otHours = (otReqs.get(u.id) || []).reduce((t, h) => t + policyOvertime(ot, h), 0);
+    const otHours = otIgnored(u, pctx, ot) ? 0 : (otReqs.get(u.id) || []).reduce((t, h) => t + policyOvertime(ot, h), 0);
     return { id: u.id, name: u.name, department: u.department || '', job_title: u.job_title || '', absent_days: absentDays, late_minutes: lateMinutes,
       absence_deduction: round2(absentMoney), late_deduction: round2(lateOnly + earlyMoney + partialTotal),
       // الإضافي بيتحسب من أجر ساعة المرتب الأساسي بس (زي كشف المرتب) — قبل كده كانت اللوحة بتحسبه من الأساسي + البدلات فبيطلع أعلى من المرتب

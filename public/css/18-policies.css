@@ -93,3 +93,71 @@
 /* معالج الحضور: مسافات صندوق التجربة */
 .pwcalc { margin-bottom: 16px; } .pwcalc > b { display: block; margin-bottom: 8px; } .pwcalc .ufld { max-width: 220px; } .pwres { margin-top: 10px; font-size: 12px; }
 
+
+/* ===== معالج السياسات v2: أصغر وأهدى، والوضع الموجّه (استبيان) ===== */
+.pw { font-size: 12px; width: min(1120px, 100%); height: min(720px, calc(100vh - 44px)); border-radius: 18px; }
+.pw input, .pw select { font-size: 12px; }
+.pwh { padding: 12px 22px; } .pwt h2 { font-size: 15px; } .pwt p { font-size: 10.5px; margin-top: 2px; }
+.pwx { width: 32px; height: 32px; border-radius: 9px; font-size: 18px; }
+.pwc .seg { display: inline-flex; background: #f1f5f9; border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+.pwc .seg button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; border-radius: 7px; padding: 5px 13px; font-size: 11.5px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.pwc .seg button .ico { width: 14px; height: 14px; } .pwc .seg button.on { background: #fff; color: var(--brand-d); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+.pwhelp { padding: 6px 13px; font-size: 11px; }
+.pwb { grid-template-columns: 250px minmax(0, 1fr) 290px; }
+.pw.nohelp .pwb { grid-template-columns: 250px minmax(0, 1fr); }
+.pwn { padding: 14px 12px; } .pwm { padding: 14px; } .pwi { padding: 14px; }
+.pwpl { font-size: 10.5px; } .pwpb b { font-size: 10.5px; } .pwpb .bar { height: 4px; }
+.pwgh { font-size: 10.5px; padding: 4px; } .pwgh em { font-size: 10px; padding: 0 8px; }
+.pws { position: relative; padding: 8px 10px; gap: 10px; border-radius: 10px; margin-bottom: 3px; }
+.pwsi { width: 22px; height: 22px; } .pwsi .ico { width: 16px; height: 16px; }
+.pwsi em { font-style: normal; font-size: 10.5px; font-weight: 700; min-width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px; background: #eef2f6; color: var(--muted); }
+.pws.on .pwsi em { background: var(--brand); color: #fff; }
+.pwst b { font-size: 12px; } .pwst small { font-size: 10px; }
+.pwdot { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); flex: none; }
+.pwcard { padding: 16px 18px; border-radius: 14px; max-width: 760px; }
+.pwch { gap: 10px; padding-bottom: 10px; margin-bottom: 12px; } .pwch h3 { font-size: 13px; } .pwnum { width: 30px; height: 30px; border-radius: 9px; font-size: 12px; }
+.lbl { font-size: 11.5px; margin-bottom: 5px; } .pwfld { margin-bottom: 14px; }
+.pwnote { font-size: 11px; padding: 9px 12px; margin-bottom: 12px; line-height: 1.7; }
+.ufld, .stp { border-radius: 9px; } .ufld input, .stp input { height: 30px; padding: 0 8px; } .ufld span { padding: 0 10px; font-size: 11px; } .stp button { width: 32px; font-size: 15px; } .stp input { width: 64px; }
+.pw select { height: 32px; border-radius: 9px; }
+.pw input[data-k="name"], .pw input[data-k="name"]:focus { width: 100%; height: 34px; border-radius: 9px; }
+.pw input.bad { border-color: var(--bad) !important; background: #fff7f7; }
+.bad-msg { display: none; color: var(--bad); font-size: 10.5px; margin-top: 4px; } input.bad + .bad-msg { display: block; }
+.pwfoot { padding: 10px 22px; gap: 8px; } .pwfoot .btn { padding: 7px 20px; font-size: 12px; border-radius: 9px; min-width: 70px; }
+
+/* الاستبيان: كل سؤال بطاقة */
+.svw { max-width: 760px; margin: 0 auto; padding-bottom: 40px; } .sv { margin-bottom: 14px; scroll-margin-top: 10px; }
+.svi { font-size: 10.5px; color: var(--muted); margin: 0 2px 8px; line-height: 1.8; }
+.qc { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 13px 15px; margin-bottom: 9px; }
+.qt { font-size: 12.5px; font-weight: 700; margin: 0 0 3px; line-height: 1.7; }
+.qd { font-size: 10.5px; color: var(--muted); line-height: 1.8; margin: 0 0 8px; }
+.qs { font-size: 10.5px; color: #64748b; font-style: italic; font-weight: 600; margin: 0 0 4px; line-height: 1.7; }
+.qn { background: var(--brand-l); border-inline-start: 3px solid var(--brand); border-radius: 8px; padding: 8px 12px; font-size: 11px; font-style: italic; font-weight: 600; line-height: 1.8; color: #475569; margin-top: 10px; }
+.qrow { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 10px; font-size: 11.5px; color: #475569; } .qrow > span { font-weight: 600; }
+.qc .rcs { margin-top: 6px; gap: 7px; } .qc .rcs.col { flex-direction: column; } .qc .rcs.col > .rc { width: 100%; } .qc .rcs.two > .rc { flex: 1 1 200px; }
+.rc { padding: 9px 12px; border-radius: 10px; gap: 8px; min-width: 120px; font-size: 12px; } .rc b { font-size: 12px; } .rc small { font-size: 10px; line-height: 1.6; }
+.rc .rd { order: 3; margin-inline-start: auto; width: 15px; height: 15px; } .rc .rd::after { width: 7px !important; height: 7px !important; }
+.cc { padding: 10px 13px; gap: 10px; border-radius: 10px; } .cc input { width: 17px; height: 17px; } .cc b { font-size: 12px; } .cc small { font-size: 10px; }
+.sv .swrow, .pwcard .swrow { margin-top: 8px; } .sv .swrow b, .pwcard .swrow b { font-size: 11.5px; } .sv .swrow small, .pwcard .swrow small { font-size: 10px; line-height: 1.7; }
+.tr { border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; margin-top: 8px; background: #fcfdfe; }
+.trh { display: flex; align-items: center; gap: 8px; font-size: 11.5px; } .trh .tdel { margin-inline-start: auto; width: 24px; height: 24px; font-size: 14px; border-radius: 7px; }
+.trd { width: 9px; height: 9px; border-radius: 50%; background: var(--brand); flex: none; }
+.trb { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; align-items: center; } .trr { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); } .trr i { font-style: normal; } .trr em { font-style: normal; }
+.trr .ufld { max-width: 120px; } .trr .ufld input { min-width: 52px; }
+.tadd { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 9px; border: 1px dashed #cbd5e1; background: #fff; color: var(--brand-d); border-radius: 10px; padding: 8px; font-size: 11.5px; font-weight: 600; cursor: pointer; } .tadd:hover { background: var(--brand-l); } .tadd .ico { width: 14px; height: 14px; }
+.tafter { margin: 8px 2px 0; }
+.rps { margin-top: 8px; } .rr { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 7px; font-size: 11px; color: var(--muted); } .rr .ufld { max-width: 90px; }
+.xtra { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; padding: 8px 2px; font-size: 12px; font-weight: 700; color: var(--brand-d); cursor: pointer; } .xtra em { font-style: normal; font-weight: 400; color: var(--muted); } .xtra .ico { width: 14px; height: 14px; transition: transform .15s; } .xtra.on .ico { transform: rotate(180deg); }
+.xtrab { border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px 10px; background: #fff; margin-bottom: 10px; }
+.sum .sr { display: flex; justify-content: space-between; gap: 14px; padding: 9px 2px; border-bottom: 1px solid #eef2f6; font-size: 11.5px; } .sum .sr:last-child { border: 0; } .sum .sr b { font-weight: 700; } .sum .sr span { color: var(--muted); text-align: end; }
+.pwabs .qc { background: none; border: 0; padding: 0; margin-bottom: 14px; }
+.pwcard .qc { border: 0; background: none; padding: 0; margin-bottom: 15px; }
+.pwcard .qn, .pwcard .qrow { margin-top: 8px; }
+.pw.sv-on .pwfoot { justify-content: flex-start; }
+@media (max-width: 1000px) { .pwb, .pw.nohelp .pwb { grid-template-columns: 1fr; } .pw.sv-on .pwn { display: flex; } .pwdot { position: absolute; top: 6px; inset-inline-end: 6px; } }
+.ccs { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+.cc { display: flex !important; flex-direction: row; align-items: center; gap: 10px; border: 1px solid var(--line); background: #fff; cursor: pointer; position: static; }
+.cc input { position: static !important; opacity: 1 !important; order: 3; margin-inline-start: auto; flex: none; accent-color: var(--brand); }
+.cc > span { display: flex; flex-direction: column; gap: 1px; } .cc.on { border-color: var(--brand); background: var(--brand-l); }
+.trr select { width: auto; min-width: 150px; }
+.trb { flex-wrap: wrap; }

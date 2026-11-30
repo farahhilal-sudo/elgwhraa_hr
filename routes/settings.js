@@ -28,6 +28,12 @@ app.put('/api/settings', auth, need('settings.manage'), wrap(async (req, res) =>
     if (k === 'wage_days_mode' && !['month', 'fixed'].includes(v)) return res.status(400).json({ error: 'طريقة حساب أجر اليوم غير صحيحة' });
     if (k === 'wage_days_fixed' && !(Number(v) >= 1 && Number(v) <= 31)) return res.status(400).json({ error: 'عدد أيام الشهر الثابت بين 1 و 31' });
     if (k === 'adjust_days_divisor' && !(Number(v) >= 1 && Number(v) <= 31)) return res.status(400).json({ error: 'المقسوم عليه للمكافآت والجزاءات بين 1 و 31' });
+    if (['absence_on', 'absence_approval', 'absence_rank'].includes(k) && !['0', '1'].includes(v)) return res.status(400).json({ error: 'قيمة غير صحيحة' });
+    if (k === 'absence_factor' && !(Number(v) >= 0 && Number(v) <= 10)) return res.status(400).json({ error: 'معامل خصم الغياب بين 0 و 10' });
+    if (k === 'absence_rep') {
+      let r; try { r = JSON.parse(v); } catch { r = null; }
+      if (!Array.isArray(r) || r.length > 10 || r.some((x, i) => !(Number.isInteger(x && x.from) && x.from >= 2 && Number(x.mult) > 0 && Number(x.mult) <= 10 && (!i || x.from > r[i - 1].from)))) return res.status(400).json({ error: 'مستويات تكرار الغياب غير صحيحة' });
+    }
     if (['signup_enabled', 'overtime_auto_approve'].includes(k) && !['0', '1'].includes(v)) return res.status(400).json({ error: 'قيمة غير صحيحة' });
     if (k === 'face_threshold' && !(Number(v) >= 0.3 && Number(v) <= 0.7)) return res.status(400).json({ error: 'حساسية الوجه بين 0.3 و 0.7' });
     if (k === 'timezone') {

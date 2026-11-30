@@ -1,0 +1,120 @@
+'use strict';
+// قواعد الجزاءات: الشرائح، ما بعد آخر نطاق، التكرار، الموافقة، والغياب (وحدة نقية + computeMonth)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('path');
+const R = require('../src/penalty-rules');
+
+const RATES = { dailyRate: 200, hourlyRate: 25 };
+const r2 = (x) => Math.round(x * 100) / 100;
+
+test('tierCharge: دقائق × أجر الساعة × المعامل داخل النطاق، وساعات وجزء يوم ومبلغ ثابت', () => {
+  const t = [{ from: 11, to: 30, kind: 'minutes', value: 2 }];
+  assert.equal(R.tierCharge(t, 30, 200, 25, 'none').amount, (20 / 60) * 25 * 2);
+  assert.equal(R.tierCharge(t, 45, 200, 25, 'none').amount, (20 / 60) * 25 * 2); // بعد آخر نطاق: القديم مفيش جزاء إضافي
+  assert.equal(R.tierCharge(t, 45, 200, 25, 'last').amount, (35 / 60) * 25 * 2);  // يكمل بجزاء آخر نطاق
+  assert.deepEqual(R.tierCharge(t, 45, 200, 25, 'absent').beyond, true);
+  assert.equal(R.tierCharge(t, 30, 200, 25, 'absent').beyond, false);
+  const p = [{ from: 1, to: 15, kind: 'hours', value: 1 }, { from: 16, to: 45, kind: 'day_fraction', value: 0.5 }, { from: 46, to: null, kind: 'fixed', value: 99 }];
+  assert.equal(R.tierCharge(p, 10, 200, 25).amount, 25);
+  assert.equal(R.tierCharge(p, 20, 200, 25).amount, 100);
+  assert.equal(R.tierCharge(p, 60, 200, 25).amount, 99);
+});
+
+test('الانصراف المبكر القديم (معامل واحد) = شريحة دقائق مفتوحة بنفس المبلغ', () => {
+  assert.equal(R.earlyCharge({ early_factor: 1.5 }, 30, 200, 25).amount, (30 / 60) * 25 * 1.5);
+});
+
+test('repMult والعدّاد: الجزاء بيتضاعف من المرة المحددة، والملغي ما بيتعدّش لو rank', () => {
+  const rep = [{ from: 2, mult: 1.5 }, { from: 4, mult: 2 }];
+  assert.deepEqual([1, 2, 3, 4, 9].map((n) => R.repMult(rep, n)), [1, 1.5, 1.5, 2, 2]);
+  const occ = R.occurrences();
+  const f = (applied) => ({ applied });
+  const cfg = { approval: false, rank: true, rep, occ, key: 'k', base: 100, daily: 200, hourly: 25 };
+  assert.equal(R.settle({ ...cfg, f: undefined }).amount, 100);
+  assert.equal(R.settle({ ...cfg, f: f(0) }).charged, false); // ملغي: ما اتعدّش
+  assert.equal(R.settle({ ...cfg, f: undefined }).amount, 150); // ده لسه التاني
+  assert.equal(R.settle({ ...cfg, f: undefined }).amount, 150);
+  assert.equal(R.settle({ ...cfg, f: undefined }).amount, 200);
+  const occ2 = R.occurrences(), cfg2 = { ...cfg, occ: occ2, rank: false };
+  R.settle({ ...cfg2, f: f(0) }); // rank=false: الملغي بيتعدّ
+  assert.equal(R.settle({ ...cfg2, f: undefined }).amount, 150);
+});
+
+test('الموافقة: من غير فلاج الجزاء معلّق (مبلغه 0 وقيمته المتوقعة ظاهرة)، ومعاه applied=1 بيتحسب', () => {
+  const base = { approval: true, rank: true, rep: [], occ: R.occurrences(), key: 'a', base: 100, daily: 200, hourly: 25 };
+  const p = R.settle({ ...base, f: undefined });
+  assert.equal(p.pending, true); assert.equal(p.amount, 0); assert.equal(p.would, 100);
+  assert.equal(R.settle({ ...base, f: { applied: 1 } }).amount, 100);
+  assert.equal(R.settle({ ...base, f: { applied: 0 } }).pending, false);
+});
+
+test('absentDay: معامل 3 أيام × أجر اليوم، وتكرار الغياب، وتعطيل الغياب', () => {
+  const pen = { absence_on: true, absence_factor: 3, rep_absent: [{ from: 2, mult: 2 }] };
+  const occ = R.occurrences(), c = { rates: RATES, occ, uid: 1, ym: '2027-01' };
+  assert.equal(R.absentDay(pen, {}, c).amount, 600);
+  assert.equal(R.absentDay(pen, {}, c).amount, 1200);
+  assert.equal(R.absentDay({ ...pen, absence_on: false }, {}, c).off, true);
+  // من غير سياسة: من الإعدادات العامة
+  const g = R.absentDay(null, { absence_factor: '1', absence_rep: '[{"from":2,"mult":3}]' }, { ...c, occ: R.occurrences() });
+  assert.equal(g.amount, 200);
+});
+
+test('presentDay: تأخير بعد السماحية، وتجاوز آخر نطاق = غياب بمعامل الغياب', () => {
+  const pen = { grace: 10, late_on: true, tiers: [{ from: 11, to: 540, kind: 'minutes', value: 2 }], late_over: 'absent', absence_on: true, absence_factor: 3, early_on: true, early_tiers: [{ from: 1, to: 540, kind: 'minutes', value: 3 }], early_over: 'absent' };
+  const mk = (late, early) => R.presentDay(pen, { st: {}, flags: {}, late, early, rates: RATES, occ: R.occurrences(), uid: 1, ym: '2027-01' });
+  assert.equal(mk(10, 0).late, null); // جوه السماحية
+  assert.equal(r2(mk(30, 0).late.amount), r2((20 / 60) * 25 * 2));
+  const big = mk(600, 0).late;
+  assert.equal(big.asAbsent, true); assert.equal(big.amount, 600);
+  assert.equal(r2(mk(0, 60).early.amount), r2((60 / 60) * 25 * 3));
+});
+
+/* ---- computeMonth بسياسة الجوهرة ---- */
+const ST = { today: '2027-03-10', att: [], cfg: [] };
+const fakeDb = {
+  all: async (sql) => (/FROM attendance WHERE user_id/.test(sql) ? ST.att : /FROM config_items/.test(sql) ? ST.cfg : []),
+  get: async () => ({ d: null }), run: async () => ({ rowCount: 1 }),
+};
+const stub = (rel, exports) => { const f = require.resolve(path.join('..', rel)); require.cache[f] = { id: f, filename: f, loaded: true, exports }; };
+stub('src/db.js', { db: fakeDb, pool: {}, NOW: 'now()' });
+stub('src/bootstrap.js', { tzParts: () => ({ date: ST.today, minutes: 12 * 60 }), settings: async () => ({}) });
+const { computeMonth, invalidatePolicyCtx } = require('../src/payroll-engine');
+const USER = { id: 1, name: 'موظف', base_salary: 4000, allowances: 2000, shift_start: '09:00', shift_end: '17:00', hire_date: '2020-01-01', active: 1, is_admin: 0 };
+const POL = { grace: 10, early_grace: 0, late_on: true, early_on: true, partial_on: false, absence_on: true, absence_factor: 3, late_method: 'minutes', early_method: 'minutes', late_over: 'absent', early_over: 'absent',
+  tiers: [{ from: 11, to: 540, kind: 'minutes', value: 2 }], early_tiers: [{ from: 1, to: 540, kind: 'minutes', value: 3 }], rep_late: [], rep_early: [], rep_absent: [] };
+const setup = (pol, att) => { invalidatePolicyCtx(); Object.assign(ST, { att, cfg: [{ id: 1, kind: 'penalty_policy', name: 'p', active: 1, data: JSON.stringify(pol) }, { id: 10, kind: 'schedule', name: 's', active: 1, data: JSON.stringify({ start: '09:00', end: '17:00', penalty_id: 1 }) }] }); };
+const day = (date, o = {}) => ({ date, check_in: `${date}T07:00:00.000Z`, check_out: `${date}T15:00:00.000Z`, late_minutes: 0, early_minutes: 0, ...o });
+const SETT = { weekend_days: '5,6' };
+
+test('computeMonth: سياسة الجوهرة — غياب يوم = 3 أيام، وتأخير 30 دقيقة (20 داخل الشريحة × 2)', async () => {
+  // فبراير 2027 (28 يوم): الاثنين 1 غايب، والثلاثاء 2 متأخر 30 دقيقة، والأربعاء 3 انصراف مبكر 60 دقيقة
+  setup(POL, [day('2027-02-02', { late_minutes: 30 }), day('2027-02-03', { early_minutes: 60 })]);
+  const r = await computeMonth(USER, '2027-02', SETT, []);
+  const daily = 6000 / 28, hourly = daily / 8;
+  assert.equal(r.absent_days >= 1, true);
+  const absentDays = r.absent_days;
+  assert.equal(r.absence_deduction, r2(absentDays * 3 * daily));
+  assert.equal(r.late_deduction, r2((20 / 60) * hourly * 2 + (60 / 60) * hourly * 3));
+});
+
+test('computeMonth: تأخير أكبر من 540 دقيقة بيتحسب غياب (3 أيام) بدل جزاء الدقائق', async () => {
+  setup(POL, [day('2027-02-02', { late_minutes: 600 })]);
+  const base = await computeMonth(USER, '2027-02', SETT, []);
+  setup(POL, [day('2027-02-02')]);
+  const none = await computeMonth(USER, '2027-02', SETT, []);
+  assert.ok(Math.abs(base.absence_deduction - none.absence_deduction - 3 * 6000 / 28) < 0.02);
+  assert.equal(base.late_deduction, 0);
+});
+
+test('computeMonth: تكرار الغياب + الموافقة', async () => {
+  const att = [];
+  setup({ ...POL, absence_factor: 1, rep_absent: [{ from: 2, mult: 2 }] }, att);
+  const r = await computeMonth(USER, '2027-02', SETT, []);
+  const n = r.absent_days, daily = 6000 / 28;
+  assert.equal(r.absence_deduction, r2(daily * (1 + 2 * (n - 1)))); // أول غياب × 1 والباقي × 2
+  setup({ ...POL, absence_factor: 1, require_approval: true }, att);
+  const p = await computeMonth(USER, '2027-02', SETT, []);
+  assert.equal(p.absence_deduction, 0); // لسه ما اتوافقش عليه
+  assert.equal(p.absent_days, n);
+});

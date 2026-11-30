@@ -33,41 +33,68 @@ const cleanJson = (v, depth = 0) => {
   return String(v ?? '').slice(0, 500);
 };
 const nz = (v, d = 0) => { const x = Number(v); return Number.isFinite(x) ? x : d; };
+// توحيد شرائح (تأخير / انصراف مبكر) + التحقق منها
+function cleanTiers(raw, method, label) {
+  const tiers = (Array.isArray(raw) ? raw : []).map((t) => ({
+    from: Math.round(nz(t && t.from, 0)),
+    to: t && (t.to === '' || t.to === null || t.to === undefined) ? null : Math.round(nz(t && t.to, NaN)),
+    kind: String((t && t.kind) || ''), value: nz(t && t.value, 0),
+  }));
+  if (tiers.length > 20) return { error: 'حد أقصى 20 شريحة' };
+  tiers.sort((a, b) => a.from - b.from);
+  for (let i = 0; i < tiers.length; i++) {
+    const t = tiers[i];
+    if (!Number.isInteger(t.from) || t.from < 1) return { error: `بداية شريحة ${label} لازم تكون رقم صحيح 1 أو أكبر` };
+    if (t.to !== null && (!Number.isInteger(t.to) || t.to < t.from)) return { error: `نهاية شريحة ${label} لازم تكون رقم صحيح أكبر من أو يساوي بدايتها` };
+    if (!['minutes', 'fixed', 'day_fraction', 'hours'].includes(t.kind) || (method === 'periods' && t.kind === 'minutes')) return { error: `نوع خصم ${label} غير صحيح` };
+    if (!(t.value > 0) || t.value > (t.kind === 'fixed' ? 1000000 : 10)) return { error: `قيمة خصم ${label} غير صحيحة` };
+    if (i && (tiers[i - 1].to === null || t.from <= tiers[i - 1].to)) return { error: `شرائح ${label} متداخلة. بداية كل شريحة لازم تكون بعد نهاية اللي قبلها، والشريحة المفتوحة (وما فوق) تكون الأخيرة` };
+  }
+  return { tiers };
+}
+// قواعد التكرار: [{from: رقم المرة (2 فأكثر), mult: المعامل}] بترتيب تصاعدي
+function cleanRep(raw, label) {
+  const rules = (Array.isArray(raw) ? raw : []).map((r) => ({ from: Math.round(nz(r && r.from, 0)), mult: nz(r && r.mult, 0) }));
+  if (rules.length > 10) return { error: 'حد أقصى 10 مستويات تكرار' };
+  for (let i = 0; i < rules.length; i++) {
+    const r = rules[i];
+    if (!Number.isInteger(r.from) || r.from < 2) return { error: `رقم المرة في تكرار ${label} لازم يكون 2 أو أكبر` };
+    if (!(r.mult > 0) || r.mult > 10) return { error: `معامل تكرار ${label} بين 0.1 و 10` };
+    if (i && r.from <= rules[i - 1].from) return { error: `مستويات تكرار ${label} لازم تكون بترتيب تصاعدي من غير تكرار` };
+  }
+  return { rules };
+}
 // توحيد أنواع بيانات سياسات الحضور + التحقق منها (بترجّع رسالة خطأ أو null)
 function cfgPolicy(kind, d) {
   if (kind === 'penalty_policy') {
     d.grace = Math.round(nz(d.grace, 0)); d.early_grace = Math.round(nz(d.early_grace, 0));
-    for (const k of ['late_on', 'early_on', 'partial_on', 'archived']) d[k] = truthy(d[k]);
+    for (const k of ['late_on', 'early_on', 'partial_on', 'archived', 'require_approval']) d[k] = truthy(d[k]);
+    d.absence_on = d.absence_on === undefined ? true : truthy(d.absence_on); // السياسات القديمة: الغياب مطبق دايماً
+    for (const k of ['rank_late', 'rank_early', 'rank_absent']) d[k] = d[k] === undefined ? true : truthy(d[k]);
     d.absence_factor = nz(d.absence_factor, 1); d.early_factor = nz(d.early_factor, 1);
     d.late_method = d.late_method === 'periods' ? 'periods' : 'minutes';
+    d.early_method = d.early_method === 'periods' ? 'periods' : 'minutes';
+    d.late_over = ['last', 'absent'].includes(d.late_over) ? d.late_over : 'none';
+    d.early_over = ['last', 'absent'].includes(d.early_over) ? d.early_over : 'none';
     d.partial_kind = d.partial_kind === 'fixed' ? 'fixed' : 'day_fraction'; d.partial_value = nz(d.partial_value, 0);
     d.deduct_from = 'salary';
-    d.tiers = (Array.isArray(d.tiers) ? d.tiers : []).map((t) => ({
-      from: Math.round(nz(t && t.from, 0)),
-      to: t && (t.to === '' || t.to === null || t.to === undefined) ? null : Math.round(nz(t && t.to, NaN)),
-      kind: String((t && t.kind) || ''), value: nz(t && t.value, 0),
-    }));
     if (d.grace < 0 || d.grace > 240) return 'سماحية التأخير بين 0 و 240 دقيقة';
     if (d.early_grace < 0 || d.early_grace > 240) return 'سماحية الانصراف المبكر بين 0 و 240 دقيقة';
     if (d.absence_factor < 0 || d.absence_factor > 10) return 'معامل خصم الغياب بين 0 و 10';
     if (d.early_factor < 0 || d.early_factor > 10) return 'معامل خصم الانصراف المبكر بين 0 و 10';
     if (d.partial_on && !(d.partial_value > 0 && d.partial_value <= (d.partial_kind === 'fixed' ? 1000000 : 10))) return 'قيمة خصم الانصراف الناقص غير صحيحة';
-    if (d.tiers.length > 20) return 'حد أقصى 20 شريحة';
-    if (d.late_on) {
-      if (!d.tiers.length) return 'أضيف شريحة تأخير واحدة على الأقل';
-      d.tiers.sort((a, b) => a.from - b.from);
-      for (let i = 0; i < d.tiers.length; i++) {
-        const t = d.tiers[i];
-        if (!Number.isInteger(t.from) || t.from < 1) return 'بداية الشريحة لازم تكون رقم صحيح 1 أو أكبر';
-        if (t.to !== null && (!Number.isInteger(t.to) || t.to < t.from)) return 'نهاية الشريحة لازم تكون رقم صحيح أكبر من أو يساوي بدايتها';
-        if (!['minutes', 'fixed', 'day_fraction'].includes(t.kind) || (d.late_method === 'periods' && t.kind === 'minutes')) return 'نوع الخصم غير صحيح';
-        if (!(t.value > 0) || t.value > (t.kind === 'fixed' ? 1000000 : 10)) return 'قيمة الخصم غير صحيحة';
-        if (i && (d.tiers[i - 1].to === null || t.from <= d.tiers[i - 1].to)) return 'الشرائح متداخلة. بداية كل شريحة لازم تكون بعد نهاية اللي قبلها، والشريحة المفتوحة (وما فوق) تكون الأخيرة';
-      }
-    }
+    const lt = cleanTiers(d.tiers, d.late_method, 'التأخير'), et = cleanTiers(d.early_tiers, d.early_method, 'الانصراف المبكر');
+    if (lt.error) return lt.error; if (et.error) return et.error;
+    d.tiers = lt.tiers; d.early_tiers = et.tiers;
+    if (d.late_on && !d.tiers.length) return 'أضيف شريحة تأخير واحدة على الأقل';
+    if (d.early_on && !d.early_tiers.length) return 'أضيف شريحة انصراف مبكر واحدة على الأقل';
+    if ((d.late_over === 'absent' && d.late_on || d.early_over === 'absent' && d.early_on) && !d.absence_on) return 'الغياب غير مفعّل، فمينفعش يتحول التأخير أو الانصراف المبكر لغياب';
+    for (const [k, l] of [['rep_late', 'التأخير'], ['rep_early', 'الانصراف المبكر'], ['rep_absent', 'الغياب']]) { const r = cleanRep(d[k], l); if (r.error) return r.error; d[k] = r.rules; }
   } else if (kind === 'overtime_policy') {
     d.calc_on = truthy(d.calc_on); d.archived = truthy(d.archived);
     d.after_min = Math.round(nz(d.after_min, 0)); d.cap_hours = nz(d.cap_hours, 0); d.factor = nz(d.factor, 1.5);
+    d.ot_start = d.ot_start === 'employee' ? 'employee' : 'system'; // مين يفتح طلب الإضافي: النظام تلقائيًا أو الموظف
+    d.after_excl = d.after_excl === undefined ? true : truthy(d.after_excl); d.ignore_remote = truthy(d.ignore_remote);
     d.rounding = ['up', 'down'].includes(d.rounding) ? d.rounding : 'none';
     d.round_unit = [5, 10, 15, 30, 60].includes(Number(d.round_unit)) ? Number(d.round_unit) : 15;
     if (d.after_min < 0 || d.after_min > 600) return 'بداية الاحتساب بين 0 و 600 دقيقة';

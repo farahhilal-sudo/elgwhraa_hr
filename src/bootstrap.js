@@ -95,6 +95,19 @@ async function init() {
     await db.run("UPDATE users SET gender='male' WHERE id=(SELECT MIN(id) FROM users WHERE is_admin=1)");
     await db.run("INSERT INTO settings(key,value) VALUES('owner_gender_v1','1') ON CONFLICT(key) DO NOTHING");
   }
+  // لمرة واحدة: سياستين رئيسيتين (جزاءات + وقت إضافي) لشركة الجوهرة، تتربط بمواعيد العمل من الإعدادات ← الحضور ← مواعيد العمل
+  if (!(await db.get("SELECT 1 FROM settings WHERE key='main_policies_v1'"))) {
+    const PEN = 'الجوهرة إستيل للصناعات الهندسية Main Penalty Policy', OT = 'الجوهرة إستيل للصناعات الهندسية Main Overtime Policy';
+    const pen = { grace: 10, early_grace: 0, late_on: true, early_on: true, partial_on: false, absence_on: true, absence_factor: 3, early_factor: 3,
+      late_method: 'minutes', early_method: 'minutes', late_over: 'absent', early_over: 'absent', partial_kind: 'day_fraction', partial_value: 0, deduct_from: 'salary',
+      tiers: [{ from: 11, to: 540, kind: 'minutes', value: 2 }], early_tiers: [{ from: 1, to: 540, kind: 'minutes', value: 3 }],
+      rep_late: [], rep_early: [], rep_absent: [], rank_late: true, rank_early: true, rank_absent: true, require_approval: false, archived: false, versions: [] };
+    const ot = { calc_on: true, after_min: 0, after_excl: true, ot_start: 'system', cap_hours: 0, ignore_remote: false, factor: 2, rounding: 'none', round_unit: 15, archived: false, versions: [] };
+    for (const [kind, name, data] of [['penalty_policy', PEN, pen], ['overtime_policy', OT, ot]]) {
+      if (!(await db.get('SELECT 1 FROM config_items WHERE kind=? AND name=?', kind, name))) await db.run('INSERT INTO config_items(kind,name,data,active) VALUES(?,?,?,1)', kind, name, JSON.stringify(data));
+    }
+    await db.run("INSERT INTO settings(key,value) VALUES('main_policies_v1','1') ON CONFLICT(key) DO NOTHING");
+  }
   // لمرة واحدة: دقيقة الإضافي = ضعف دقيقة الموظف من المرتب الأساسي (المعامل 2 بدل قيمة ثابتة للدقيقة)
   if (!(await db.get("SELECT 1 FROM settings WHERE key='ot_basic_v1'"))) {
     for (const [k, v] of [['overtime_minute_rate', '0'], ['overtime_factor', '2'], ['ot_basic_v1', '1']]) await db.run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, v);

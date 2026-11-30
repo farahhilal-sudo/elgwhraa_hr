@@ -14,12 +14,14 @@ function policySpec(kind) {
   const pick = (it) => Object.fromEntries(keys.map((k) => [k, clone(k === 'name' ? it.name : it[k])]));
   const snap = (it) => ({ at: stamp(), ...pick(it) });
   const brief = isPen
-    ? (it) => [Number(it.grace) > 0 ? `سماحية ${it.grace} دقيقة` : 'بدون سماحية', it.late_on ? plural((it.tiers || []).length, 'شريحة تأخير واحدة', 'شرائح تأخير') : 'التأخير غير مفعّل', it.early_on ? `انصراف مبكر ×${it.early_factor}` : 'انصراف مبكر غير مفعّل'].join(' · ')
-    : (it) => (it.calc_on ? [Number(it.after_min) > 0 ? `يبدأ بعد ${it.after_min} دقيقة من الانصراف` : 'يبدأ من أول دقيقة إضافية', Number(it.cap_hours) > 0 ? `حد يومي ${it.cap_hours} س` : 'بدون حد يومي', `×${it.factor}`].join(' · ') : 'لا تُحتسب الساعات بعد الانصراف');
+    ? (it) => [Number(it.grace) > 0 ? `سماحية ${it.grace} دقيقة` : 'بدون سماحية', it.late_on ? plural((it.tiers || []).length, 'شريحة تأخير واحدة', 'شرائح تأخير') : 'التأخير غير مفعّل', it.early_on ? (Array.isArray(it.early_tiers) && it.early_tiers.length ? plural(it.early_tiers.length, 'شريحة انصراف مبكر واحدة', 'شرائح انصراف مبكر') : `انصراف مبكر ×${it.early_factor}`) : 'انصراف مبكر غير مفعّل', it.absence_on === false ? 'الغياب غير مفعّل' : `غياب ×${it.absence_factor ?? 1}`].join(' · ')
+    : (it) => (it.calc_on ? [Number(it.after_min) > 0 ? `يبدأ بعد ${it.after_min} دقيقة من الانصراف` : 'يبدأ من أول دقيقة إضافية', Number(it.cap_hours) > 0 ? `حد يومي ${it.cap_hours} س` : 'بدون حد يومي', `×${it.factor}`, it.ot_start === 'employee' ? 'الموظف يطلب أولاً' : 'طلب تلقائي'].join(' · ') : 'لا تُحتسب الساعات بعد الانصراف');
   const spec = { kind, keys, snap, brief };
   spec.saveWith = (it, d, over = {}) => {
-    const body = { ...clone(d), name: d.name.trim(), active: over.active ?? (it ? (it.active ? '1' : '0') : '1'), archived: over.archived ?? (it ? !!it.archived : false) };
-    if (isPen) { body.deduct_from = 'salary'; body.tiers = (d.tiers || []).map((t) => ({ from: Number(t.from), to: t.to === null || t.to === '' ? null : Number(t.to), kind: t.kind, value: Number(t.value) })); }
+    const body = { ...Object.fromEntries(Object.entries(clone(d)).filter(([k]) => !k.startsWith('_'))), name: d.name.trim(), active: over.active ?? (it ? (it.active ? '1' : '0') : '1'), archived: over.archived ?? (it ? !!it.archived : false) };
+    const cleanT = (a) => (a || []).map((t) => ({ from: Number(t.from), to: t.to === null || t.to === undefined || t.to === '' ? null : Number(t.to), kind: t.kind, value: Number(t.value) }));
+    const cleanR = (a) => (a || []).map((r) => ({ from: Number(r.from), mult: Number(r.mult) }));
+    if (isPen) { body.deduct_from = 'salary'; body.tiers = cleanT(d.tiers); body.early_tiers = cleanT(d.early_tiers); for (const k of ['rep_late', 'rep_early', 'rep_absent']) body[k] = cleanR(d[k]); }
     else { body.calc_on = d.calc_on === true || d.calc_on === 'true'; }
     const changed = it && keys.some((k) => JSON.stringify(clone(k === 'name' ? it.name : it[k]) ?? null) !== JSON.stringify(clone(k === 'name' ? body.name : body[k]) ?? null));
     body.versions = it ? (changed ? [snap(it), ...(it.versions || [])].slice(0, 30) : (it.versions || [])) : [];
@@ -39,7 +41,7 @@ function policySpec(kind) {
     },
     cols: isPen ? [
       ['السياسة', (it) => `<b>${esc(it.name)}</b><div class="muted small">${esc(brief(it))}</div>`],
-      ['المجالات', (it) => `<div class="pcs"><span class="pc ${it.late_on ? '' : 'off'}">متأخر</span><span class="pc ${it.early_on ? '' : 'off'}">مبكر</span><span class="pc">غياب</span><span class="pc ${it.partial_on ? '' : 'off'}">الانصراف ناقص</span></div>`],
+      ['المجالات', (it) => `<div class="pcs"><span class="pc ${it.late_on ? '' : 'off'}">متأخر</span><span class="pc ${it.early_on ? '' : 'off'}">مبكر</span><span class="pc ${it.absence_on === false ? 'off' : ''}">غياب</span><span class="pc ${it.partial_on ? '' : 'off'}">الانصراف ناقص</span></div>`],
       ['مرتبط بـ', linkedCell], ['حالة', polBadge],
     ] : [
       ['السياسة', (it) => `<b>${esc(it.name)}</b>`],
@@ -81,7 +83,7 @@ async function globalPolicyModal(kind) {
   try {
     if (isPen) {
       await settingsForm($('#gset', o), { title: 'فترة السماح ومعاملات الخصم', fields: [
-        { k: 'grace_minutes', l: 'سماح التأخير (دقيقة)', t: 'number', attrs: 'min="0"' }, { k: 'late_factor', l: 'معامل خصم التأخير', t: 'number', attrs: 'step="0.25" min="0"' }, { k: 'absence_factor', l: 'معامل خصم الغياب (يوم)', t: 'number', attrs: 'step="0.25" min="0"' }] });
+        { k: 'grace_minutes', l: 'سماح التأخير (دقيقة)', t: 'number', attrs: 'min="0"' }, { k: 'late_factor', l: 'معامل خصم التأخير', t: 'number', attrs: 'step="0.25" min="0"' }], intro: 'خصم الغياب (المعامل والتكرار والموافقة) من الإعدادات ← الحضور ← سياسة الغياب.' });
       await tiersUI($('#gtier', o), true);
     } else await settingsForm($('#gset', o), { title: 'معامل الوقت الإضافي', fields: [{ k: 'overtime_factor', l: 'معامل الوقت الإضافي', t: 'number', attrs: 'step="0.25" min="0"' }] });
   } catch (e) { toast(e.message, true); }

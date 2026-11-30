@@ -7,7 +7,8 @@ const { round2, toId } = require('../src/helpers');
 const { db } = require('../src/db');
 const { REQUEST_TYPES } = require('../src/constants');
 const { dashData, dashRange, dashUsers, isWeekendDay } = require('../src/dash-data');
-const { getPolicyCtx, getTiers, holidayMap, policiesFor, policyLate, profileOf } = require('../src/payroll-engine');
+const { getPolicyCtx, getTiers, holidayMap, policiesFor, profileOf } = require('../src/payroll-engine');
+const { absentDay, occurrences, presentDay } = require('../src/penalty-rules');
 const { userRates } = require('../src/pay-rates');
 
 module.exports = function register(app) {
@@ -16,42 +17,50 @@ const penHandler = wrap(async (req, res) => {
   const { from, to, today } = dashRange(req.query);
   const [st, tiers, all, pctx] = await Promise.all([settings(), getTiers(), dashUsers(req.query), getPolicyCtx()]);
   const uid = toId(req.query.user_id), users = uid ? all.filter((u) => u.id === uid) : all;
-  const { att, covered } = await dashData(users, from, to), hmap = holidayMap(pctx, from, to);
-  const flags = new Map((await db.all('SELECT * FROM penalty_flags WHERE date BETWEEN ? AND ?', from, to)).map((f) => [`${f.user_id}|${f.date}|${f.kind}`, f]));
+  // عدّاد تكرار الجزاءات بيبدأ كل شهر: بنحسب من أول شهر المدى، وبنعرض بس اللي في المدى
+  const evalFrom = from.slice(0, 7) + '-01', occ = occurrences();
+  const { att, covered } = await dashData(users, evalFrom, to), hmap = holidayMap(pctx, evalFrom, to);
+  const flags = new Map((await db.all('SELECT * FROM penalty_flags WHERE date BETWEEN ? AND ?', evalFrom, to)).map((f) => [`${f.user_id}|${f.date}|${f.kind}`, f]));
   const lateFactor = parseFloat(st.late_factor || 1), rows = [];
   const UNIT_AR = { days: 'الأيام', fixed: 'جنيه', hours: 'الساعات', minutes: 'الدقائق' };
-  const push = (u, d, kind, reason, value, unit) => {
+  const push = (u, d, kind, reason, value, unit, pending = false) => {
+    if (d < from) return;
     const f = flags.get(`${u.id}|${d}|${kind}`);
     const inf = info.find((x) => x.u.id === u.id), at = att.get(u.id + '|' + d);
     const orig = { value, unit };
     if (f && f.ov_value !== null && f.ov_value !== undefined) { value = Number(f.ov_value); unit = UNIT_AR[f.ov_unit] || 'الأيام'; }
     const rt = inf.ratesAt(d.slice(0, 7)); // أجر اليوم حسب عدد أيام شهر اليوم ده
     const amount = round2(unit === 'الأيام' ? value * rt.dailyRate : unit === 'الساعات' ? value * rt.hourlyRate : unit === 'الدقائق' ? (value / 60) * rt.hourlyRate : value);
-    rows.push({ user_id: u.id, user_name: u.name, department: u.department || '', date: d, kind, reason, value, unit, amount, edited: !!(f && f.ov_value !== null && f.ov_value !== undefined), orig_value: orig.value, orig_unit: orig.unit, check_in: at ? at.check_in : null, check_out: at ? at.check_out : null, from: 'المرتب', applied: f ? !!f.applied : true, by: f ? f.by_name : '', at: f ? f.at : null, note: f ? f.note : '' });
+    rows.push({ user_id: u.id, user_name: u.name, department: u.department || '', date: d, kind, reason, value, unit, amount, edited: !!(f && f.ov_value !== null && f.ov_value !== undefined), orig_value: orig.value, orig_unit: orig.unit, check_in: at ? at.check_in : null, check_out: at ? at.check_out : null, from: 'المرتب', applied: f ? !!f.applied : !pending, pending: !f && pending, by: f ? f.by_name : '', at: f ? f.at : null, note: f ? f.note : '' });
   };
   const info = users.map((u) => {
     const { pen } = policiesFor(u, pctx), prof = profileOf(u, pctx), ub = prof && prof.break_paid === false ? Math.max(0, Number(prof.break_min) || 0) : 0;
     // (shiftMinutes بتدعم الوردية الليلية؛ قبل كده الوردية اللي بتعدّي منتصف الليل كانت بتطلع ساعة واحدة فأجر الساعة بيتضخّم)
     const shiftHours = Math.max(1, (shiftMinutes(u.shift_start, u.shift_end) - ub) / 60);
-    return { u, pen, ratesAt: (m) => userRates(u, m, st, shiftHours), grace: pen && Number.isFinite(Number(pen.grace)) ? Number(pen.grace) : null };
+    return { u, pen, ratesAt: (m) => userRates(u, m, st, shiftHours) };
   });
-  for (const d of eachDay(from, to < today ? to : today)) {
+  for (const d of eachDay(evalFrom, to < today ? to : today)) {
     if (isWeekendDay(st, d) || hmap.has(d)) continue;
-    for (const { u, pen, ratesAt, grace } of info) {
-      const { dailyRate, hourlyRate } = ratesAt(d.slice(0, 7));
+    for (const { u, pen, ratesAt } of info) {
+      const rates = ratesAt(d.slice(0, 7)), { dailyRate, hourlyRate } = rates, ym = d.slice(0, 7);
       if (d < u.hire_date) continue;
-      const a = att.get(u.id + '|' + d);
+      const a = att.get(u.id + '|' + d), fl = (k) => flags.get(`${u.id}|${d}|${k}`);
       if (a && a.check_in) {
-        const lm = grace !== null && a.late_minutes <= grace ? 0 : a.late_minutes, em = pen && a.early_minutes <= (Number(pen.early_grace) || 0) ? 0 : a.early_minutes;
-        if (lm > 0 && (!pen || pen.late_on)) {
-          if (pen) push(u, d, 'late', `جزاء التأخير (${lm} دقيقة)`, round2(policyLate(pen, lm, dailyRate, hourlyRate)), 'جنيه');
-          else if (tiers.length) { const t = tiers.find((x) => lm >= x.from_minutes && (x.to_minutes === null || lm <= x.to_minutes)); if (t) push(u, d, 'late', `جزاء التأخير (${lm} دقيقة)`, t.value, t.kind === 'fixed' ? 'جنيه' : 'الأيام'); }
-          else push(u, d, 'late', `جزاء التأخير (${lm} دقيقة)`, round2((lm / 60) * lateFactor), 'الساعات');
+        if (pen) {
+          const ev = presentDay(pen, { st, flags: { late: fl('late'), early: fl('early') }, late: a.late_minutes, early: a.early_minutes, rates, occ, uid: u.id, ym });
+          if (ev.late) { if (ev.late.asAbsent) push(u, d, 'late', `تأخير (${ev.lm} دقيقة) تجاوز آخر نطاق: يُحتسب غياب`, round2(ev.late.days), 'الأيام', ev.late.pending); else push(u, d, 'late', `جزاء التأخير (${ev.lm} دقيقة)`, round2(ev.late.would), 'جنيه', ev.late.pending); }
+          if (ev.early) { if (ev.early.asAbsent) push(u, d, 'early', `انصراف مبكر (${ev.em} دقيقة) تجاوز آخر نطاق: يُحتسب غياب`, round2(ev.early.days), 'الأيام', ev.early.pending); else push(u, d, 'early', `جزاء الانصراف مبكرًا (${ev.em} دقيقة)`, round2(ev.early.would), 'جنيه', ev.early.pending); }
+        } else {
+          const lm = a.late_minutes, em = a.early_minutes;
+          if (lm > 0) {
+            if (tiers.length) { const t = tiers.find((x) => lm >= x.from_minutes && (x.to_minutes === null || lm <= x.to_minutes)); if (t) push(u, d, 'late', `جزاء التأخير (${lm} دقيقة)`, t.value, t.kind === 'fixed' ? 'جنيه' : 'الأيام'); }
+            else push(u, d, 'late', `جزاء التأخير (${lm} دقيقة)`, round2((lm / 60) * lateFactor), 'الساعات');
+          }
+          if (em > 0) push(u, d, 'early', 'جزاء تسجيل الانصراف مبكرًا', round2((em / 60) * lateFactor), 'الساعات');
         }
-        if (em > 0 && (!pen || pen.early_on)) push(u, d, 'early', 'جزاء تسجيل الانصراف مبكرًا', round2((em / 60) * (pen ? Number(pen.early_factor) || 0 : lateFactor)), 'الساعات');
       } else if (!covered.has(u.id + '|' + d) && d < today) {
-        const v = pen ? Number(pen.absence_factor) || 0 : parseFloat(st.absence_factor || 1);
-        if (v > 0) push(u, d, 'absent', 'غائب - عدم الحضور', v, 'الأيام');
+        const ab = absentDay(pen, st, { f: fl('absent'), rates, occ, uid: u.id, ym });
+        if (!ab.off && ab.days > 0) push(u, d, 'absent', 'غائب - عدم الحضور', round2(ab.days), 'الأيام', ab.pending);
       }
     }
   }

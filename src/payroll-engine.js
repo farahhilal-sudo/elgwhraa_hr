@@ -9,6 +9,7 @@ const { LEAVE_TYPES } = require('./constants');
 const { notifyManagers, round2 } = require('./helpers');
 const { isWeekendDay } = require('./dash-data');
 const { userRates } = require('./pay-rates');
+const { absentDay, ovMoney, partialAmount, presentDay, occurrences, tierCharge } = require('./penalty-rules');
 
 
 /* ---------- شرائح خصم التأخير ---------- */
@@ -54,6 +55,8 @@ function policiesFor(user, pctx) {
 function scheduleOf(user, pctx) {
   return linkedSchedule(user, pctx) || pctx.schedules.find((s) => hhmm(s.start) === hhmm(user.shift_start) && hhmm(s.end) === hhmm(user.shift_end)) || null;
 }
+// سياسة الإضافي بتتجاهل ورديات العمل عن بُعد (موعد العمل فيه «السماح بالتسجيل من أي مكان»)
+const otIgnored = (user, pctx, ot) => !!(ot && ot.ignore_remote && (scheduleOf(user, pctx) || {}).remote_override === true);
 const graceOf = (user, st, pctx) => {
   const p = policiesFor(user, pctx).pen;
   return p && Number.isFinite(Number(p.grace)) ? Number(p.grace) : parseInt(st.grace_minutes || 0, 10);
@@ -61,20 +64,15 @@ const graceOf = (user, st, pctx) => {
 // خصم يوم تأخير واحد حسب شرائح السياسة:
 // "minutes" = (الدقائق داخل نطاق الشريحة ÷ 60 × أجر الساعة × المعامل) ، "fixed" / "day_fraction" = خصم ثابت للشريحة اللي التأخير وقع فيها
 function policyLate(p, late, dailyRate, hourlyRate) {
-  let total = 0;
-  for (const t of [...(p.tiers || [])].sort((a, b) => a.from - b.from)) {
-    const to = t.to === null || t.to === undefined ? Infinity : t.to;
-    if (late < t.from) break;
-    if (t.kind === 'minutes') total += ((Math.min(late, to) - t.from + 1) / 60) * hourlyRate * t.value;
-    else if (late <= to) total += t.kind === 'fixed' ? t.value : t.value * dailyRate;
-  }
-  return total;
+  return tierCharge(p.tiers, late, dailyRate, hourlyRate, p.late_over).amount;
 }
 // ساعات الوقت الإضافي المحتسبة لطلب واحد حسب السياسة (بعد حد البداية، ثم الحد اليومي، ثم التقريب)
 function policyOvertime(o, hours) {
   if (!o) return hours;
   if (!o.calc_on) return 0;
-  let h = Math.max(0, hours - (Number(o.after_min) || 0) / 60);
+  const after = (Number(o.after_min) || 0) / 60;
+  // after_excl (الافتراضي): الدقائق الأولى بتتشال من الاحتساب. لو false: لما الإضافي يوصل الحد بيتحسب كله
+  let h = hours < after ? 0 : o.after_excl === false ? hours : hours - after;
   if (Number(o.cap_hours) > 0) h = Math.min(h, Number(o.cap_hours));
   const unit = (Number(o.round_unit) || 15) / 60;
   if (o.rounding === 'up') h = Math.ceil(h / unit - 1e-9) * unit;
@@ -96,11 +94,6 @@ function holidayMap(pctx, first, last) {
   }
   return m;
 }
-// مبلغ جزاء معدَّل يدويًا: أيام × أجر اليوم، أو مبلغ ثابت، أو ساعات/دقائق × أجر الساعة
-function ovMoney(f, dailyRate, hourlyRate) {
-  const v = Number(f.ov_value) || 0;
-  return f.ov_unit === 'fixed' ? v : f.ov_unit === 'hours' ? v * hourlyRate : f.ov_unit === 'minutes' ? (v / 60) * hourlyRate : v * dailyRate;
-}
 // قاعدة التعويض المناسبة ليوم عمل فيه الموظف في عطلة رسمية أو إجازة أسبوعية (الأخص أولاً ثم "الاثنين")
 function compRuleFor(pctx, kinds) {
   const rules = pctx.comp || [];
@@ -119,8 +112,11 @@ function otPayFor(ot, hours, hourlyRate, st) {
 // الإضافي التلقائي: انصراف بعد معاد نهاية الشفت (مثلاً 5:05 والشفت بينتهي 5:00) = 5 دقايق إضافي في طلب وقت إضافي تلقائي
 async function syncAutoOvertime(u, date, outMin, st) {
   const start = toMin(u.shift_start), end = toMin(u.shift_end);
-  const off = isWeekendDay(st, date) || holidayMap(await getPolicyCtx(), date, date).has(date); // أيام العطل ليها قاعدة التعويض
-  const extra = !off && outMin !== null && outMin !== undefined && end > start ? Math.max(0, outMin - end) : 0;
+  const pctx = await getPolicyCtx();
+  const off = isWeekendDay(st, date) || holidayMap(pctx, date, date).has(date); // أيام العطل ليها قاعدة التعويض
+  const otp = policiesFor(u, pctx).ot;
+  const byEmployee = !!(otp && otp.ot_start === 'employee') || otIgnored(u, pctx, otp); // السياسة بتقول: الموظف هو اللي يطلب الإضافي الأول، فمفيش طلب تلقائي
+  const extra = !off && !byEmployee && outMin !== null && outMin !== undefined && end > start ? Math.max(0, outMin - end) : 0;
   const ex = await db.get("SELECT * FROM requests WHERE user_id=? AND type='overtime' AND auto=1 AND from_date=?", u.id, date);
   if (extra < 1) { if (ex && ex.status !== 'rejected') await db.run('DELETE FROM requests WHERE id=?', ex.id); return 0; }
   if (ex) { if (ex.status !== 'rejected') await db.run('UPDATE requests SET hours=? WHERE id=?', extra / 60, ex.id); return extra; }
@@ -151,17 +147,19 @@ async function computeMonth(user, month, st, tiers = []) {
     db.all("SELECT * FROM loans WHERE user_id=? AND status='active'", user.id),
   ]);
   const { pen, ot } = policiesFor(user, pctx);
-  const polGrace = pen && Number.isFinite(Number(pen.grace)) ? Number(pen.grace) : null;
+  const skipOt = otIgnored(user, pctx, ot);
   const attByDate = Object.fromEntries(att.map((a) => [a.date, a]));
   const flagRows = await db.all('SELECT date,kind,applied,ov_value,ov_unit FROM penalty_flags WHERE user_id=? AND date BETWEEN ? AND ?', user.id, first, last);
+  const flagMap = new Map(flagRows.map((f) => [f.date + '|' + f.kind, f]));
   const waived = new Set(flagRows.filter((f) => !f.applied).map((f) => f.date + '|' + f.kind));
   // تعديل يدوي لقيمة جزاء يوم معيّن (بدل القيمة اللي بتطلع من السياسة): بيتحسب مبلغه بدل الحساب العادي
   const ovMap = new Map(flagRows.filter((f) => f.applied && f.ov_value !== null && f.ov_value !== undefined).map((f) => [f.date + '|' + f.kind, f]));
+  const occ = occurrences();
   const covered = new Set();
   let overtimeHours = 0, permissionHours = 0;
   for (const r of reqs) {
     if (LEAVE_TYPES.includes(r.type)) for (const d of eachDay(r.from_date, r.to_date)) covered.add(d);
-    if (r.type === 'overtime' && r.from_date >= first && r.from_date <= last) overtimeHours += policyOvertime(ot, r.hours || 0);
+    if (r.type === 'overtime' && !skipOt && r.from_date >= first && r.from_date <= last) overtimeHours += policyOvertime(ot, r.hours || 0);
     if (r.type === 'permission' && r.from_date >= first && r.from_date <= last) permissionHours += r.hours || 0;
   }
   // ملف الإجازة والاستراحة: لو الاستراحة غير مدفوعة بتتشال من ساعات الوردية المدفوعة (بيرتفع أجر الساعة)
@@ -175,7 +173,7 @@ async function computeMonth(user, month, st, tiers = []) {
   // أجر اليوم = (الأساسي + الحافز/البدلات) ÷ عدد أيام الشهر (من الإعدادات ← المالية ← احتساب المرتب)
   const { wageDays, dailyRate, hourlyRate, basicHourly } = userRates(user, month, st, shiftHours);
   const hmap = holidayMap(pctx, first, last);
-  let absentCharge = 0, absentOvMoney = 0, lateOvMoney = 0, earlyOvMoney = 0;
+  let absentMoney = 0, lateOvMoney = 0, earlyOvMoney = 0, penLate = 0, penEarly = 0;
   let presentDays = 0, absentDays = 0, leaveDays = 0, lateMinutes = 0, earlyMinutes = 0, workDays = 0, lateDays = 0, lateTierTotal = 0, partialDays = 0, partialTotal = 0;
   let holidayDays = 0, offDaysWorked = 0, compDays = 0, compPay = 0;
   if (first <= upto) {
@@ -202,30 +200,41 @@ async function computeMonth(user, month, st, tiers = []) {
       const a = attByDate[d];
       if (a && a.check_in) {
         presentDays++;
-        // مع السياسة: السماحية بتاعتها هي المعتمدة، وسماحية الانصراف المبكر
-        const lm = polGrace !== null && a.late_minutes <= polGrace ? 0 : a.late_minutes;
-        const em = pen && a.early_minutes <= (Number(pen.early_grace) || 0) ? 0 : a.early_minutes;
-        const wl = waived.has(d + '|late'), we = waived.has(d + '|early');
-        const ol = lm > 0 ? ovMap.get(d + '|late') : null, oe = em > 0 ? ovMap.get(d + '|early') : null;
-        if (ol) lateOvMoney += ovMoney(ol, dailyRate, hourlyRate); if (oe) earlyOvMoney += ovMoney(oe, dailyRate, hourlyRate);
-        lateMinutes += wl || ol ? 0 : lm; earlyMinutes += we || oe ? 0 : em;
-        if (lm > 0) { lateDays++; if (!wl && !ol) lateTierTotal += pen ? policyLate(pen, lm, dailyRate, hourlyRate) : tierDeduction(tiers, lm, dailyRate); }
-        // انصراف ناقص: يوم فات فيه حضور من غير انصراف
-        if (pen && pen.partial_on && !a.check_out && d < today) {
-          partialDays++; partialTotal += pen.partial_kind === 'fixed' ? Number(pen.partial_value) || 0 : (Number(pen.partial_value) || 0) * dailyRate;
+        if (pen) {
+          // مع السياسة: كل حاجة من src/penalty-rules.js (سماحية، شرائح، تكرار، موافقة، غياب بعد آخر نطاق)
+          const ev = presentDay(pen, { st, flags: { late: flagMap.get(d + '|late'), early: flagMap.get(d + '|early') }, late: a.late_minutes, early: a.early_minutes, rates: { dailyRate, hourlyRate }, occ, uid: user.id, ym: month, weight: dayWeight });
+          if (ev.lm > 0) lateDays++;
+          if (ev.late && ev.late.charged && !ev.late.edited) lateMinutes += ev.lm;
+          if (ev.early && ev.early.charged && !ev.early.edited) earlyMinutes += ev.em;
+          if (ev.late) { if (ev.late.asAbsent) absentMoney += ev.late.amount; else penLate += ev.late.amount; }
+          if (ev.early) { if (ev.early.asAbsent) absentMoney += ev.early.amount; else penEarly += ev.early.amount; }
+        } else {
+          const lm = a.late_minutes, em = a.early_minutes;
+          const wl = waived.has(d + '|late'), we = waived.has(d + '|early');
+          const ol = lm > 0 ? ovMap.get(d + '|late') : null, oe = em > 0 ? ovMap.get(d + '|early') : null;
+          if (ol) lateOvMoney += ovMoney(ol, dailyRate, hourlyRate); if (oe) earlyOvMoney += ovMoney(oe, dailyRate, hourlyRate);
+          lateMinutes += wl || ol ? 0 : lm; earlyMinutes += we || oe ? 0 : em;
+          if (lm > 0) { lateDays++; if (!wl && !ol) lateTierTotal += tierDeduction(tiers, lm, dailyRate); }
         }
+        // انصراف ناقص: يوم فات فيه حضور من غير انصراف
+        if (pen && pen.partial_on && !a.check_out && d < today) { partialDays++; partialTotal += partialAmount(pen, dailyRate); }
       }
       else if (covered.has(d)) leaveDays++;
-      else if (d < today) { if (needPunch && !waived.has(d + '|absent')) { absentDays++; const oa = ovMap.get(d + '|absent'); if (oa) absentOvMoney += ovMoney(oa, dailyRate, hourlyRate); else absentCharge += dayWeight; } }
+      else if (d < today && needPunch) {
+        const f = flagMap.get(d + '|absent');
+        const ab = absentDay(pen, st, { f, rates: { dailyRate, hourlyRate }, occ, uid: user.id, ym: month, weight: dayWeight });
+        if (!(f && !f.applied)) absentDays++; // الغياب المُعفى منه (اتلغى) مش بيتعدّ
+        absentMoney += ab.amount;
+      }
     }
   }
   const lateFactor = parseFloat(st.late_factor || 1);
   // لو فيه شرائح: التأخير بيتخصم حسبها. لو مفيش: بالدقيقة (دقائق التأخير ÷ 60 × أجر الساعة)
   // لو الموظف وردية مربوطة بسياسة جزاءات: السياسة هي اللي بتحكم (شرائحها + تفعيل كل بند). غير كده: الإعدادات العامة زي ما كانت.
-  const lateOnly = pen ? (pen.late_on ? lateTierTotal : 0) : (tiers.length ? lateTierTotal : (lateMinutes / 60) * hourlyRate * lateFactor);
-  const earlyDeduction = pen ? (pen.early_on ? (earlyMinutes / 60) * hourlyRate * (Number(pen.early_factor) || 0) : 0) : (earlyMinutes / 60) * hourlyRate * lateFactor;
+  const lateOnly = pen ? penLate : (tiers.length ? lateTierTotal : (lateMinutes / 60) * hourlyRate * lateFactor);
+  const earlyDeduction = pen ? penEarly : (earlyMinutes / 60) * hourlyRate * lateFactor;
   const lateDeduction = round2(lateOnly + earlyDeduction + partialTotal + lateOvMoney + earlyOvMoney);
-  const absenceDeduction = round2(absentCharge * dailyRate * (pen ? Number(pen.absence_factor) || 0 : parseFloat(st.absence_factor || 1)) + absentOvMoney);
+  const absenceDeduction = round2(absentMoney);
   const overtimePay = otPayFor(ot, overtimeHours, basicHourly, st);
   const sumKind = (k) => round2(adj.filter((a) => a.kind === k).reduce((s, a) => s + a.amount, 0));
   const bonuses = sumKind('bonus'), manualDeductions = sumKind('deduction'), penalties = sumKind('penalty');
@@ -265,4 +274,4 @@ async function computeMonth(user, month, st, tiers = []) {
   };
 }
 
-module.exports = { computeMonth, getPolicyCtx, getTiers, graceOf, scheduleOf, holidayMap, invalidatePolicyCtx, otPayFor, policiesFor, policyLate, policyOvertime, profileOf, syncAutoOvertime, tierDeduction };
+module.exports = { otIgnored, computeMonth, getPolicyCtx, getTiers, graceOf, scheduleOf, holidayMap, invalidatePolicyCtx, otPayFor, policiesFor, policyLate, policyOvertime, profileOf, syncAutoOvertime, tierDeduction };
