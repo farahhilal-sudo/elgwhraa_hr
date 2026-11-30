@@ -2,7 +2,7 @@
 /* app-mode/11-screens-a.js — تطبيق الموظف (الشكل المرجعي): الجدول، لوحة المعلومات، طلباتي، طلب جديد، القائمة، الهيدر والشريط.
    كله بيشتغل في وضع التطبيق بس (is-app)، والموقع في المتصفح مش بيتأثر. */
 const APP_VERSION = 'V 4.2.0';
-const APP_PAGES = ['a_requests', 'a_newreq', 'a_history', 'a_claims', 'a_assign', 'a_penalties', 'a_payroll', 'a_profile', 'a_adjust', 'a_notif', 'a_dir', 'a_breaks'];
+const APP_PAGES = ['a_requests', 'a_newreq', 'a_history', 'a_claims', 'a_loans', 'a_assign', 'a_penalties', 'a_payroll', 'a_profile', 'a_adjust', 'a_notif', 'a_dir', 'a_breaks'];
 const initial1 = (n) => esc(String(n || '?').trim().charAt(0).toUpperCase());
 const xav = (u, cls = '') => `<span class="xav ${cls}"${avAttr(u)}>${initial1(u && u.name)}</span>`;
 const jobOf = (u) => u.job_title || (u.is_admin ? t('System Admin') : t('Employee'));
@@ -47,7 +47,7 @@ if (IS_APP) {
 const baseHeader = appHeader, baseBind = bindAppHeader;
 const XH = {
   dashboard: { title: 'Dashboard', left: 'av', right: 'bell' }, a_requests: { title: 'My Requests', left: 'plus' }, menu: { title: 'Menu', left: 'lang', right: 'bell' },
-  a_newreq: { title: 'New Request', left: 'back' }, a_history: { title: 'Schedule History', left: 'back', right: 'bell' }, a_claims: { title: 'My Claims', left: 'back' },
+  a_newreq: { title: 'New Request', left: 'back' }, a_history: { title: 'Schedule History', left: 'back', right: 'bell' }, a_claims: { title: 'My Claims', left: 'back' }, a_loans: { title: 'My Loans', left: 'back' },
   a_assign: { title: 'My Assignments', left: 'back', right: 'filter' }, a_penalties: { title: 'My Penalties', left: 'back', right: 'filter' }, a_payroll: { title: 'Payroll', left: 'back' },
   a_profile: { title: 'Profile Information', left: 'back' }, a_adjust: { title: 'Adjustments', left: 'back' }, a_notif: { title: 'Notifications', left: 'back' },
   a_dir: { title: 'Employee Directory', left: 'back', right: 'bell' }, a_breaks: { title: 'Breaks', left: 'back' },
@@ -282,7 +282,7 @@ const ICX = {
   history: CI.att, penalties: CI.penalty, breaks: '<path d="M5 8h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z" fill="#e4cfcf"/><path d="M16 9.5h1.8a2.2 2.2 0 0 1 0 4.4H16" fill="none" stroke="#5a2d2d" stroke-width="1.8"/><path d="M8 3.5v2M11 3v2.5M14 3.5v2" stroke="#5a2d2d" stroke-width="1.6" stroke-linecap="round"/>',
   claims: '<path d="M4 9.5A3.5 3.5 0 0 1 7.5 6H17l1.5 2.5V17a3 3 0 0 1-3 3H7.5A3.5 3.5 0 0 1 4 16.5z" fill="#d6efd9"/><path d="M5 6.2l8.5-3.2 1 3" fill="none" stroke="#27b24a" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7.2" cy="17.2" r="3.4" fill="#27b24a"/><path d="M5.6 17.2l1.2 1.2 2-2.2" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
   assign: '<rect x="5" y="4" width="14" height="17" rx="3" fill="#fef9d9"/><rect x="8.5" y="2" width="7" height="4" rx="1.6" fill="#14a9b7"/><path d="M9 12h6M9 16h4" stroke="#14a9b7" stroke-width="1.8" stroke-linecap="round"/>',
-  dir: CI.list, payroll: CI.money,
+  dir: CI.list, payroll: CI.money, loans: CI.money,
   adjust: '<rect x="3" y="19" width="18" height="2" rx="1" fill="#f6d78f"/><path d="M5 17l1-4 9.5-9.5a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L9.5 16.5z" fill="#f2b23c"/><path d="M14 5l3.5 3.5" stroke="#fff" stroke-width="1.4"/>',
 };
 const icx = (k) => `<svg class="cic" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${ICX[k]}</svg>`;
@@ -291,7 +291,7 @@ PAGES.menu = (view) => {
   const mk = (ic, tt, fn) => ({ ic, tt, fn });
   const toP = (id) => ok(id) && { ic: CARD_IC[id] || 'doc', tt: PAGE_LABELS[id] || T[id], fn: () => go(id), raw: true };
   const manage = has('employees.manage');
-  const mine = [['history', 'History', 'a_history'], ['penalties', 'My Penalties', 'a_penalties'], ['breaks', 'Breaks', 'a_breaks'], ['claims', 'My Claims', 'a_claims'], ['assign', 'My Assignments', 'a_assign'],
+  const mine = [['history', 'History', 'a_history'], ['penalties', 'My Penalties', 'a_penalties'], ['breaks', 'Breaks', 'a_breaks'], ['claims', 'My Claims', 'a_claims'], ['loans', 'My Loans', 'a_loans'], ['assign', 'My Assignments', 'a_assign'],
     ['dir', 'Employee Directory', 'a_dir'], ['payroll', 'Payroll', 'a_payroll'], ['adjust', 'My Adjustments', 'a_adjust']].map(([ic, l, p]) => ({ icx: ic, tt: t(l), fn: () => go(p) }));
   const secs = [
     { t: '', cards: u.is_admin ? [] : mine },
@@ -303,7 +303,7 @@ PAGES.menu = (view) => {
   ].map((s) => ({ ...s, cards: s.cards.filter(Boolean) })).filter((s) => s.cards.length);
   const all = [];
   const accts = (() => { try { return JSON.parse(localStorage.getItem('accts') || '[]'); } catch { return []; } })();
-  view.innerHTML = `<button class="card mprof xprof" id="mprof">${xav(u, 'md')}<div class="mpi"><b dir="auto">${esc(u.name)}</b><span dir="auto">${esc(jobOf(u))}</span><span dir="auto">${esc(u.department || '')}</span></div><span class="mpc">${fi(isAr() ? 'chev_l' : 'back')}</span></button>
+  view.innerHTML = `<button class="card mprof xprof" id="mprof">${xav(u, 'md')}<div class="mpi"><b dir="auto">${esc(u.name)}</b>${u.is_admin ? '' : `<span dir="auto">${esc(jobOf(u))}</span><span dir="auto">${esc(u.department || '')}</span>`}</div><span class="mpc">${fi(isAr() ? 'chev_l' : 'back')}</span></button>
     ${secs.map((s) => `${s.t ? `<h3 class="msec">${s.t}</h3>` : ''}<div class="mgrid">${s.cards.map((c) => { all.push(c); return `<button class="mc" data-i="${all.length - 1}"><span class="mct">${esc(c.tt)}</span>${c.icx ? icx(c.icx) : ci(c.ic)}</button>`; }).join('')}</div>`).join('')}
     <div class="card xlogout"><button class="xlo" id="mlo"><span class="mlic">${fi('logout')}</span><b>${t('Log Out')}</b></button><div class="xstack" id="xstack">${accts.slice(0, 3).map((a) => `<button class="xav sm ac${a.id === u.id ? ' cur' : ''}" data-acc="${a.id}" title="${esc(a.name)}" style="background:${a.id === u.id ? '#e67e22' : '#8e44ad'}">${initial1(a.name)}</button>`).join('')}</div></div>`;
   view.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => all[Number(b.dataset.i)].fn()));

@@ -157,6 +157,42 @@ PAGES.a_claims = async (view) => {
   draw();
 };
 
+/* ======================= قروضي ======================= */
+// طلب القرض بيتسجل كقرض (مش نفقات). بعد موافقة المدير بيتحدد عدد الأقساط وتواريخها وبتتخصم من المرتب في تاريخ كل قسط.
+PAGES.a_loans = async (view) => {
+  view.innerHTML = xSpin;
+  let rq, ln;
+  try { [rq, ln] = await Promise.all([api('/requests/mine'), api('/loans/mine')]); } catch (e) { view.innerHTML = xEmpty(e.message); return; }
+  const LST = { active: ['Active', 'info'], done: ['Completed', 'ok'], cancelled: ['Cancelled', 'bad'] };
+  const draw = () => {
+    const reqs = rq.requests.filter((r) => r.type === 'loan' && r.status !== 'approved'); // الموافق عليها بتظهر كقروض تحت
+    view.innerHTML = `<div class="xlist xbluebg">
+      ${reqs.map((r) => { const [sl, sc] = STATUS_X[r.status]; let m = {}; try { m = JSON.parse(r.meta || '{}'); } catch { /* تجاهل */ }
+        return `<div class="card xreq"><div class="xr1"><b>${money(r.amount)}</b>${xPill(sl, sc)}</div><div class="xr2">${t('Loan Request')} · ${esc(dMonY(r.from_date))}${m.installments ? ' · ' + t('{n} installments', { n: m.installments }) : ''}</div>
+          ${r.reason ? `<div class="xr3" dir="auto">${esc(r.reason)}</div>` : ''}${r.decision_note ? `<div class="xr3" dir="auto">${esc(r.decision_note)}</div>` : ''}
+          ${r.status === 'pending' ? `<button class="xlink bad" data-del="${r.id}">${t('Cancel Request')}</button>` : ''}</div>`; }).join('')}
+      ${ln.rows.map((l) => { const [sl, sc] = LST[l.state] || LST.active;
+        return `<div class="card xreq"><div class="xr1"><b dir="auto">${esc(l.name)} · ${money(l.amount)}</b>${xPill(sl, sc)}</div>
+          <div class="xr2">${t('Remaining')}: ${money(l.remaining)} · ${esc(dMonY(l.disbursed_on))}</div>
+          <div class="xkv" style="margin-top:8px">${l.schedule.map((x) => `<div><span>${t('Installment')} ${x.n} · ${esc(dMonY(x.due))}</span><b>${money(x.amount)} ${l.state === 'cancelled' ? '' : x.collected ? '✓' : ''}</b></div>`).join('')}</div></div>`; }).join('')}
+      ${reqs.length || ln.rows.length ? '' : xEmpty('No loans')}</div><button class="xaddbar" id="addl">${fi('plus_s')}<span>${t('New Loan Request')}</span></button>`;
+    view.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => { if (confirm(t('Cancel this request?'))) run(b, async () => { await api('/requests/' + b.dataset.del, 'DELETE'); rq.requests = rq.requests.filter((x) => x.id != b.dataset.del); toast(t('Request cancelled')); draw(); }); }));
+    $('#addl', view).onclick = () => xSheet(`<h4>${t('New Loan Request')}</h4><form id="lf" class="xform">
+        <label>${t('Loan Amount')}<input type="number" name="amount" min="1" step="0.01" required inputmode="decimal"></label>
+        <label>${t('Number Of Installments')}<input type="number" name="inst" min="1" max="60" step="1" value="1" required inputmode="numeric"></label>
+        <label>${t('Date')}<input type="date" name="date" value="${S.me.today_date}" required></label>
+        <label>${t('Comments')}<textarea name="reason" rows="3" maxlength="500" placeholder="${t('Write your comment here')}"></textarea></label>
+        <div class="xdb"><button type="button" class="xcancel" data-close>${t('Cancel')}</button><button class="xok">${t('Submit')}</button></div></form>`, (o) => {
+      const f = $('#lf', o);
+      f.onsubmit = (e) => { e.preventDefault(); run($('.xok', f), async () => {
+        await api('/requests', 'POST', { type: 'loan', from_date: f.date.value, to_date: f.date.value, amount: Number(f.amount.value), reason: f.reason.value.trim(), meta: { installments: Number(f.inst.value) || 1 } });
+        o.close(); toast(t('Request submitted')); const x = await api('/requests/mine'); rq = x; draw();
+      }); };
+    });
+  };
+  draw();
+};
+
 /* ======================= تكليفاتي ======================= */
 PAGES.a_assign = async (view) => {
   view.innerHTML = xSpin;
@@ -220,11 +256,11 @@ PAGES.a_profile = async (view) => {
   try { ex = await api('/app/profile'); } catch { /* تجاهل */ }
   const sec = (title, rows) => `<h3 class="xsec">${t(title)}</h3><div class="card xinfo">${rows.map(([k, v]) => `<div><span>${t(k)}</span><b dir="auto">${esc(v || '—')}</b></div>`).join('')}</div>`;
   view.innerHTML = `<div class="xbig"><span class="xav xl ${u.has_avatar ? '' : ''}"${avAttr(u)}>${initial1(u.name)}</span><button class="xedit" id="pedit" aria-label="${t('Edit')}">${fi('pencil')}</button></div>
-    <div class="xpname"><b dir="auto">${esc(u.name)}</b><span dir="auto">${esc(jobOf(u))}</span></div>
-    ${sec('General', [['Date Of Birth', u.birth_date], ['Gender', t(GENDER_X[u.gender] || '') || ''], ['Marital Status', t(MARITAL_X[u.marital_status] || '') || '']])}
+    <div class="xpname"><b dir="auto">${esc(u.name)}</b>${u.is_admin ? '' : `<span dir="auto">${esc(jobOf(u))}</span>`}</div>
+    ${u.is_admin ? '' : `${sec('General', [['Date Of Birth', u.birth_date], ['Gender', t(GENDER_X[u.gender] || '') || ''], ['Marital Status', t(MARITAL_X[u.marital_status] || '') || '']])}
     ${sec('Office', [['Office', ex.offices.join(' - ') || (S.me.settings.locations || []).join(' - ')], ['Department', u.department], ['Job Title', u.job_title], ['Direct Manager', ex.manager_name]])}
     ${sec('Employment', [['Employee ID', u.employee_code], ['Hire Date', u.hire_date ? dMonY(u.hire_date) : ''], ['Shift', `${tmA(u.shift_start)} - ${tmA(u.shift_end)}`], ['Nationality', u.nationality]])}
-    ${sec('Contact', [['Phone', u.phone], ['Email', u.email], ['Username', u.username]])}`;
+    ${sec('Contact', [['Phone', u.phone], ['Email', u.email], ['Username', u.username]])}`}`; // حساب المالك: مفيش بيانات شخصية/وظيفية تتعرض في «حسابي»
   $('#pedit', view).onclick = () => pickAvatar(u.id, async () => { S.me = await api('/me'); renderShell(); });
 };
 

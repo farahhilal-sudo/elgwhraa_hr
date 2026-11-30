@@ -248,7 +248,7 @@ async function computeMonth(user, month, st, tiers = []) {
   const compensationPay = round2(compPay);
   const gross = round2(accruedBasic + accruedAllowances + bonuses + overtimePay + compensationPay);
   // قسط القرض بيتحصل آخر يوم في الشهر: بيدخل المرتب لما الشهر يخلص (أو اليوم يبقى آخر يوم فيه)
-  const loanItems = loanRows.flatMap((l) => loanSchedule(l, today).filter((x) => x.month === month && x.due <= today).map((x) => ({ loan_id: l.id, name: l.name, n: x.n, of: l.installments, amount: x.amount, due: x.due })));
+  const loanItems = loanRows.filter((l) => l.include_payroll !== 0).flatMap((l) => loanSchedule(l, today).filter((x) => x.month === month && x.due <= today).map((x) => ({ loan_id: l.id, name: l.name, n: x.n, of: l.installments, amount: x.amount, due: x.due })));
   const loanDeduction = round2(loanItems.reduce((t, x) => t + x.amount, 0));
   const totalDeductions = round2(lateDeduction + absenceDeduction + manualDeductions + penalties + loanDeduction);
   return {

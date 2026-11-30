@@ -27,7 +27,7 @@ const rqDays = (r) => Math.round((new Date(r.to_date) - new Date(r.from_date)) /
 const rqMeta = (r) => { try { return JSON.parse(r.meta || '{}'); } catch { return {}; } };
 const rqDur = (r) => (['overtime', 'permission'].includes(r.type) ? rqHHMM(r.hours) : RQ_AMT.includes(r.type) ? `${r.amount} ج` : ['annual_leave', 'sick_leave', 'emergency_leave', 'work_mission', 'leave_swap'].includes(r.type) ? `${rqDays(r)} يوم` : '—');
 const rqTone = (t) => (['overtime', 'permission'].includes(t) ? 'b-warn' : ['annual_leave', 'sick_leave', 'emergency_leave', 'work_mission', 'leave_swap'].includes(t) ? 'b-info' : RQ_AMT.includes(t) ? 'b-ok' : 'b-info');
-const rqDecide = (r, decision, note) => api(`/requests/${r.id}/decide`, 'POST', { decision, note });
+const rqDecide = (r, decision, note) => (r.type === 'loan' && decision === 'approved' ? loanApproveModal(r, note) : api(`/requests/${r.id}/decide`, 'POST', { decision, note })); // قبول القرض بيفتح تحديد الأقساط والتواريخ
 
 async function rqPage(view, mode) {
   const manage = has('requests.view_all');

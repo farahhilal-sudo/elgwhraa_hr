@@ -1,6 +1,7 @@
 'use strict';
 /* routes/requests.js — الطلبات: تقديم وإلغاء وقائمة الوارد والبت وملخص الإجازات */
 const { daysBetween, eachDay, isDate } = require('../lib/utils');
+const { normalizeSchedule } = require('../src/loans');
 const { settings, tzParts } = require('../src/bootstrap');
 const { adjustmentAmount } = require('../src/pay-rates');
 const { NOW, db } = require('../src/db');
@@ -165,13 +166,17 @@ app.get('/api/requests/outgoing', auth, wrap(async (req, res) => {
 }));
 
 // أثر الطلبات اللي ليها تنفيذ فعلي بعد القبول
-async function applyRequestEffect(r, by) {
+async function applyRequestEffect(r, by, loanCfg) {
   let meta = {}; try { meta = JSON.parse(r.meta || '{}'); } catch { /* تجاهل */ }
   const month = r.from_date.slice(0, 7), why = `${ALL_TYPES[r.type]}${r.reason ? ': ' + r.reason : ''}`.slice(0, 200);
   if (['bonus_req', 'allowance_req'].includes(r.type) && r.amount > 0) await db.run('INSERT INTO adjustments(user_id,month,kind,amount,reason,created_by) VALUES(?,?,?,?,?,?)', r.user_id, month, 'bonus', r.amount, why, by.id);
   else if (r.type === 'penalty_req' && r.amount > 0) await db.run('INSERT INTO adjustments(user_id,month,kind,amount,reason,created_by) VALUES(?,?,?,?,?,?)', r.user_id, month, 'penalty', r.amount, why, by.id);
   else if (r.type === 'deduction_req' && r.amount > 0) await db.run('INSERT INTO adjustments(user_id,month,kind,amount,reason,created_by) VALUES(?,?,?,?,?,?)', r.user_id, month, 'deduction', r.amount, why, by.id);
-  else if (r.type === 'loan' && r.amount > 0) { const inst = Math.min(60, Math.max(1, parseInt(meta.installments, 10) || 1)); await app.locals.createLoan({ user_id: r.user_id, name: 'سلفة', amount: r.amount, installments: inst, date: tzParts().date, note: r.reason, request_id: r.id, by }); }
+  else if (r.type === 'loan' && r.amount > 0) {
+    // المدير بيحدد الأقساط وتواريخها وقت الموافقة (loan.schedule). لو ما حددش: عدد الأقساط اللي طلبه الموظف شهرياً
+    const inst = Math.min(60, Math.max(1, parseInt(meta.installments, 10) || 1)), l = loanCfg || {};
+    await app.locals.createLoan({ user_id: r.user_id, name: l.name || 'سلفة', amount: r.amount, installments: inst, schedule: l.schedule, include_payroll: l.include_payroll, date: isDate(l.date) ? l.date : tzParts().date, note: r.reason, request_id: r.id, by });
+  }
   else if (r.type === 'suspend_req') await db.run('UPDATE users SET active=0, suspended_at=? WHERE id=? AND is_admin=0 AND active=1', tzParts().date, r.user_id);
   else if (r.type === 'transfer_req') {
     const u = await db.get('SELECT * FROM users WHERE id=?', r.user_id);
@@ -188,10 +193,17 @@ app.post('/api/requests/:id/decide', auth, need('requests.approve'), wrap(async 
   const r = id && await db.get('SELECT * FROM requests WHERE id=?', id);
   if (!r) return res.status(404).json({ error: 'غير موجود' });
   if (r.user_id === req.user.id && !req.user.is_admin) return res.status(403).json({ error: 'لا يمكنك البت في طلبك الشخصي' });
+  // الموافقة على قرض: لازم جدول أقساط صحيح (مجموعه = مبلغ القرض) قبل ما الطلب يتقبل
+  let loanCfg = null;
+  if (decision === 'approved' && r.type === 'loan' && r.status !== 'approved' && req.body.loan) {
+    const l = req.body.loan, n = normalizeSchedule(l.schedule, r.amount);
+    if (n.error) return res.status(400).json({ error: n.error });
+    loanCfg = { schedule: n.schedule, name: String(l.name || '').slice(0, 80), date: l.date, include_payroll: l.include_payroll !== false && l.include_payroll !== 0 };
+  }
   await db.run(`UPDATE requests SET status=?, decided_by=?, decided_at=${NOW}, decision_note=? WHERE id=?`,
     decision, req.user.id, String(note).slice(0, 300), r.id);
   await audit(req, 'request.' + decision, `#${r.id} ${REQUEST_TYPES[r.type]}`, `user_id=${r.user_id}`);
-  if (decision === 'approved' && r.status !== 'approved') await applyRequestEffect(r, req.user);
+  if (decision === 'approved' && r.status !== 'approved') await applyRequestEffect(r, req.user, loanCfg);
   await notify(r.user_id, `تم ${decision === 'approved' ? 'قبول' : 'رفض'} طلبك (${ALL_TYPES[r.type] || r.type})`, 'req_decision');
   res.json({ ok: true });
 }));

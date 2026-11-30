@@ -93,3 +93,14 @@ html:not(.is-app) .navi.sm .ico { width: 17px; height: 17px; }
 .lnt .lnu { color: var(--brand); font-weight: 700; } .lnact { display: flex; gap: 8px; justify-content: flex-end; }
 .lw { color: #f59e0b; font-weight: 600; } .ld { color: #16a34a; font-weight: 600; } .lc { color: #9ca3af; font-weight: 600; }
 .lnfoot { text-align: center; margin: 14px 0; }
+
+/* محرر أقساط القرض */
+.lih { display: flex; align-items: center; justify-content: space-between; margin: 6px 0; }
+.lieq { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.lieq input { width: 70px; }
+.lirow { display: grid; grid-template-columns: 1fr 1fr 40px; gap: 8px; margin-bottom: 8px; align-items: center; }
+.lirow.ro { grid-template-columns: 1fr 1fr 1fr; padding: 8px 10px; background: #fafbfd; border-radius: 8px; }
+.litot { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: #fafbfd; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.litot.bad { border-color: #e5484d; background: #fff4f4; }
+label.f.chk { display: flex; align-items: center; gap: 8px; flex-direction: row; }
+label.f.chk input { width: auto; }

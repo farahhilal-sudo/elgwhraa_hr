@@ -38,6 +38,8 @@ async function init() {
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_id INTEGER');
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS leave_profile_id INTEGER');
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS emp_cfg TEXT');
+  await pool.query('ALTER TABLE loans ADD COLUMN IF NOT EXISTS schedule TEXT'); // جدول الأقساط المخصص: [{amount,due}] (لو فاضي: أقساط شهرية متساوية زي الأول)
+  await pool.query('ALTER TABLE loans ADD COLUMN IF NOT EXISTS include_payroll INTEGER NOT NULL DEFAULT 1'); // تضمين الأقساط في كشوف المرتبات
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS schedule_id INTEGER'); // موعد العمل المربوط بالموظف (بيحدد سياسة الجزاءات والإضافي)
   await pool.query('ALTER TABLE requests ADD COLUMN IF NOT EXISTS auto INTEGER NOT NULL DEFAULT 0');
   await pool.query('ALTER TABLE requests ADD COLUMN IF NOT EXISTS amount DOUBLE PRECISION NOT NULL DEFAULT 0');
@@ -79,14 +81,19 @@ async function init() {
   // أول مدير للنظام
   if (!(await db.get('SELECT 1 FROM users WHERE is_admin=1'))) {
     const pw = process.env.ADMIN_PASSWORD || 'admin123';
-    await db.run('INSERT INTO users(name,username,password_hash,is_admin,must_change,job_title,department) VALUES(?,?,?,?,?,?,?) ON CONFLICT(username) DO NOTHING',
-      'eng mohamed hegazy', 'admin', bcrypt.hashSync(pw, 10), 1, process.env.ADMIN_PASSWORD ? 0 : 1, 'مالك', 'شركة الجوهرة استيل');
+    await db.run('INSERT INTO users(name,username,password_hash,is_admin,must_change,job_title,department,gender) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(username) DO NOTHING',
+      'eng mohamed hegazy', 'admin', bcrypt.hashSync(pw, 10), 1, process.env.ADMIN_PASSWORD ? 0 : 1, 'مالك', 'شركة الجوهرة استيل', 'male');
     console.log('تم إنشاء حساب المدير: admin');
   }
   // لمرة واحدة: حساب المدير يتحوّل لحساب المالك (eng mohamed hegazy / مالك / شركة الجوهرة استيل). المالك مش موظف: مفيش بصمة ولا رصيد إجازات.
   if (!(await db.get("SELECT 1 FROM settings WHERE key='owner_v1'"))) {
     await db.run("UPDATE users SET name='eng mohamed hegazy', job_title='مالك', department='شركة الجوهرة استيل' WHERE id=(SELECT MIN(id) FROM users WHERE is_admin=1)");
     await db.run("INSERT INTO settings(key,value) VALUES('owner_v1','1') ON CONFLICT(key) DO NOTHING");
+  }
+  // لمرة واحدة: المالك (مدير النظام) ذكر
+  if (!(await db.get("SELECT 1 FROM settings WHERE key='owner_gender_v1'"))) {
+    await db.run("UPDATE users SET gender='male' WHERE id=(SELECT MIN(id) FROM users WHERE is_admin=1)");
+    await db.run("INSERT INTO settings(key,value) VALUES('owner_gender_v1','1') ON CONFLICT(key) DO NOTHING");
   }
   // لمرة واحدة: دقيقة الإضافي = ضعف دقيقة الموظف من المرتب الأساسي (المعامل 2 بدل قيمة ثابتة للدقيقة)
   if (!(await db.get("SELECT 1 FROM settings WHERE key='ot_basic_v1'"))) {

@@ -1,6 +1,8 @@
 'use strict';
 // ترجمة عربية لواجهة التطبيق (بتظهر لما الموظف يختار Language → عربي)
 Object.assign(AR_STR, {
+  'My Loans': 'قروضي', 'New Loan Request': 'طلب قرض جديد', 'Loan Request': 'طلب قرض', 'Loan Amount': 'مبلغ القرض', 'Number Of Installments': 'عدد الأقساط', '{n} installments': '{n} أقساط', 'Installment': 'القسط', 'Remaining': 'المتبقي',
+  'No loans': 'لا توجد قروض', 'Active': 'جارٍ', 'Cancelled': 'ملغي',
   'Sign-out time has not arrived yet. Do you still want to sign out?': 'وقت الانصراف لسه ما جاش. هل تريد تسجيل الانصراف الآن؟', 'Shift ends': 'نهاية الدوام',
   'You are signing out early, are you sure you want to sign out?': 'أنت تسجل الانصراف مبكراً، هل أنت متأكد أنك تريد تسجيل الانصراف؟', 'Are you sure you want to sign out?': 'هل أنت متأكد أنك تريد تسجيل الانصراف؟', 'Yes': 'نعم',
   'A Day Ago': 'منذ يوم', '{n} Days Ago': 'منذ {n} أيام', '{n} Hours Ago': 'منذ {n} ساعات', '{n} Minutes Ago': 'منذ {n} دقائق', 'Just Now': 'الآن',
