@@ -65,7 +65,9 @@ function empMobileUI(c) {
     L.querySelectorAll('[data-more]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); popMenu(b, menuFor(byId(b.dataset.more))); }));
     L.querySelectorAll('button[data-sq]').forEach((b) => (b.onclick = () => {
       const u = byId(b.dataset.sq), s = dayInfo(u);
-      manualAtt(people, s.rec && (s.ci || s.rec.id) ? s.rec : { user_id: u.id, date: E.day, manual_new: true }, again);
+      if (s.rec && (s.ci || s.rec.id)) return manualAtt(people, s.rec, again);
+      if (E.day === todayStr()) return punchModal(u, 'in', again);
+      manualAtt(people, { user_id: u.id, date: E.day, manual_new: true }, again);
     }));
   };
   const drawHead = () => {

@@ -57,6 +57,55 @@ app.post('/api/attendance/checkout', auth, need('attendance.edit'), wrap(async (
   await audit(req, 'attendance.manual_checkout', `${u.name} ${now.date}`);
   res.json({ ok: true });
 }));
+/* ----- تسجيل حضور/انصراف يدوي من كارت الموظف: موعد العمل + المكاتب المتاحة للشاشة ----- */
+app.get('/api/attendance/punch-info/:uid', auth, need('attendance.edit'), wrap(async (req, res) => {
+  const u = await db.get('SELECT * FROM users WHERE id=?', toId(req.params.uid));
+  if (!u || u.is_admin) return res.status(404).json({ error: 'الموظف غير موجود' });
+  const pctx = await getPolicyCtx(), sch = scheduleOf(u, pctx);
+  let ids = []; try { ids = JSON.parse(u.location_ids || '[]'); } catch { /* تجاهل */ }
+  const all = await db.all('SELECT id, name FROM work_locations ORDER BY id');
+  const mine = all.filter((l) => ids.includes(l.id));
+  res.json({ shift_start: u.shift_start, shift_end: u.shift_end, schedule_name: (sch && sch.name) || '', offices: (mine.length ? mine : all).map((l) => l.name) });
+}));
+// kind=in: يفتح سجل اليوم بوقت الحضور (نفس حساب التأخير)، kind=out: يقفل سجل مفتوح (نفس حساب الانصراف المبكر والإضافي التلقائي)
+app.post('/api/attendance/punch', auth, need('attendance.edit'), wrap(async (req, res) => {
+  const { user_id, kind, date, time, location = '', note = '' } = req.body || {};
+  const u = await db.get('SELECT * FROM users WHERE id=?', toId(user_id));
+  if (!u || u.is_admin) return res.status(404).json({ error: 'الموظف غير موجود' });
+  if (!['in', 'out'].includes(kind) || !isDate(date) || !isHHMM(time)) return res.status(400).json({ error: 'بيانات غير صحيحة' });
+  const st = await settings(), tz = st.timezone || 'Africa/Cairo', at = zonedToUtc(date, time, tz);
+  if (at.getTime() > Date.now() + 5 * 60000) return res.status(400).json({ error: 'لا يمكن تسجيل وقت في المستقبل' });
+  const iso = at.toISOString(), where = String(location || '').trim().slice(0, 80);
+  const who = 'سجّله ' + req.user.name, userNote = String(note || '').trim();
+  const mkNote = (old) => ([old, userNote, who].filter(Boolean).join(' · ')).slice(0, 200);
+  if (kind === 'in') {
+    const rec = await db.get('SELECT * FROM attendance WHERE user_id=? AND date=?', u.id, date);
+    if (rec && rec.check_in) return res.status(409).json({ error: 'تم تسجيل الحضور بالفعل في هذا اليوم' });
+    const pctx = await getPolicyCtx(), sch = scheduleOf(u, pctx), grace = graceOf(u, st, pctx);
+    const start = toMin(u.shift_start), winEnd = sch && sch.ci_to && toMin(sch.ci_to) > start ? toMin(sch.ci_to) : start;
+    const late = toMin(time) > winEnd + grace ? toMin(time) - start : 0;
+    if (rec) await db.run('UPDATE attendance SET check_in=?, late_minutes=?, in_loc=?, note=?, edited_by=? WHERE id=? AND check_in IS NULL', iso, late, where, mkNote(rec.note), req.user.id, rec.id);
+    else await db.run('INSERT INTO attendance(user_id,date,check_in,late_minutes,in_loc,note,edited_by) VALUES(?,?,?,?,?,?,?)', u.id, date, iso, late, where, mkNote(''), req.user.id);
+    await audit(req, 'attendance.manual_checkin', `${u.name} ${date}`, `in=${time}`);
+    return res.json({ ok: true });
+  }
+  // انصراف: السجل المفتوح في اليوم المختار، وإلا سجل اليوم اللي قبله (وردية عابرة لنص الليل)
+  const prev = new Date(date + 'T00:00:00Z'); prev.setUTCDate(prev.getUTCDate() - 1);
+  let rec = await db.get('SELECT * FROM attendance WHERE user_id=? AND date=?', u.id, date);
+  if (!rec || !rec.check_in || rec.check_out) {
+    const p = await db.get('SELECT * FROM attendance WHERE user_id=? AND date=?', u.id, prev.toISOString().slice(0, 10));
+    rec = p && p.check_in && !p.check_out && toMin(u.shift_end) <= toMin(u.shift_start) ? p : rec;
+  }
+  if (!rec || !rec.check_in) return res.status(400).json({ error: 'الموظف لم يسجّل حضوراً في هذا اليوم' });
+  if (rec.check_out) return res.status(409).json({ error: 'تم تسجيل الانصراف بالفعل' });
+  if (new Date(iso) <= new Date(rec.check_in)) return res.status(400).json({ error: 'وقت الانصراف لازم يكون بعد وقت الحضور' });
+  const early = rec.date === date ? Math.max(0, toMin(u.shift_end) - toMin(time)) : 0;
+  const up = await db.run('UPDATE attendance SET check_out=?, early_minutes=?, out_loc=?, note=?, edited_by=? WHERE id=? AND check_out IS NULL', iso, early, where, mkNote(rec.note), req.user.id, rec.id);
+  if (!up.rowCount) return res.status(409).json({ error: 'تم تسجيل الانصراف بالفعل' });
+  await syncAutoOvertime(u, rec.date, toMin(time), st);
+  await audit(req, 'attendance.manual_checkout', `${u.name} ${rec.date}`, `out=${time}`);
+  res.json({ ok: true });
+}));
 app.delete('/api/attendance/:id', auth, need('attendance.edit'), wrap(async (req, res) => {
   const id = toId(req.params.id);
   if (id) {

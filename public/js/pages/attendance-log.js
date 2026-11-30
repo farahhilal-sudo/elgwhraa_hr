@@ -151,3 +151,32 @@ function manualAtt(emps, a, done) {
     o.close(); toast('تم الحفظ'); done();
   }); };
 }
+
+/* تسجيل حضور/انصراف يدوي من كارت الموظف: موعد العمل + اليوم والوقت + الموقع + ملاحظة */
+async function punchModal(u, kind, done) {
+  const isIn = kind === 'in', label = isIn ? 'تسجيل الحضور' : 'تسجيل الانصراف';
+  let info = { shift_start: u.shift_start, shift_end: u.shift_end, schedule_name: '', offices: [] };
+  try { info = await api('/attendance/punch-info/' + u.id); } catch { /* نكمل بوردية الموظف من القائمة */ }
+  const today = todayStr(), days = [];
+  for (let i = 0; i <= 6; i++) { const d = new Date(today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - i); days.push(d.toISOString().slice(0, 10)); }
+  const dlab = (d) => { const x = new Date(d + 'T00:00:00Z'); return `${x.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })} ${String(x.getUTCDate()).padStart(2, '0')}/${String(x.getUTCMonth() + 1).padStart(2, '0')}/${x.getUTCFullYear()}`; };
+  const nowHM = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: TZ });
+  const hrs = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return m ? `${h}:${String(m).padStart(2, '0')}` : String(h); };
+  let sel = today;
+  const o = modal(`<div class="pm-head"><button class="pm-x" data-close aria-label="إغلاق">×</button><h3>${esc(u.name)} - ${esc(dlab(today))}</h3></div>
+    <div class="pm-body">
+      <div class="pm-sec"><span class="pm-l">موعد العمل</span><b class="pm-sch" dir="auto">${info.schedule_name ? esc(info.schedule_name) + ' ' : ''}من ${esc(hrs(info.shift_start))} حتى ${esc(hrs(info.shift_end))} ${ico('clock')}</b></div>
+      <div class="pm-sec"><span class="pm-l">وقت تسجيل ${isIn ? 'الحضور' : 'الانصراف'}</span>
+        <div class="pm-when"><div class="pm-days" id="pmDays">${days.map((d) => `<button type="button" class="pm-day ${d === sel ? 'on' : ''}" data-d="${d}" dir="ltr"><i></i><span>${esc(dlab(d))}</span></button>`).join('')}</div>
+          <label class="pm-time" dir="ltr"><input type="time" id="pmTime" value="${nowHM}">${ico('clock')}</label></div></div>
+      <label class="pm-sec"><span class="pm-l">الموقع</span><select id="pmLoc"><option value="">تحديد خيار</option>${(info.offices || []).map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></label>
+      <label class="pm-sec"><span class="pm-l">ملاحظة</span><textarea id="pmNote" rows="4" placeholder="ملاحظة" maxlength="150"></textarea></label>
+    </div>
+    <div class="pm-foot"><button class="btn" id="pmGo">${label}</button></div>`);
+  o.querySelectorAll('.pm-day').forEach((b) => (b.onclick = () => { sel = b.dataset.d; o.querySelectorAll('.pm-day').forEach((x) => x.classList.toggle('on', x === b)); }));
+  $('#pmGo', o).onclick = (e) => run(e.currentTarget, async () => {
+    const time = $('#pmTime', o).value; if (!time) throw new Error('اختار وقت التسجيل');
+    await api('/attendance/punch', 'POST', { user_id: u.id, kind, date: sel, time, location: $('#pmLoc', o).value, note: $('#pmNote', o).value });
+    o.close(); toast(isIn ? 'تم تسجيل الحضور' : 'تم تسجيل الانصراف'); if (done) done();
+  });
+}

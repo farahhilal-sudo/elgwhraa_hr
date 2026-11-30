@@ -147,11 +147,8 @@ PAGES.employees = async (view) => {
       $('#add', body).onclick = () => empForm(null, again);
       body.querySelectorAll('[data-e]').forEach((b) => (b.onclick = () => empForm(byId(b.dataset.e), again)));
     }
-    body.querySelectorAll('[data-in]').forEach((b) => (b.onclick = () => manualAtt(staff, { user_id: Number(b.dataset.in), date: S.me.today_date, manual_new: true }, again)));
-    body.querySelectorAll('[data-out]').forEach((b) => (b.onclick = () => {
-      const u = byId(b.dataset.out);
-      if (confirm(`تسجيل انصراف «${u.name}» الآن؟`)) run(b, async () => { await api('/attendance/checkout', 'POST', { user_id: u.id }); toast('تم تسجيل الانصراف'); again(); });
-    }));
+    body.querySelectorAll('[data-in]').forEach((b) => (b.onclick = () => punchModal(byId(b.dataset.in), 'in', again)));
+    body.querySelectorAll('[data-out]').forEach((b) => (b.onclick = () => punchModal(byId(b.dataset.out), 'out', again)));
     body.querySelectorAll('[data-info]').forEach((b) => (b.onclick = () => infoModal(byId(b.dataset.info))));
     body.querySelectorAll('[data-prof]').forEach((b) => (b.onclick = () => openProfile(b.dataset.prof)));
     body.querySelectorAll('[data-more]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); popMenu(b, menuFor(byId(b.dataset.more))); }));
