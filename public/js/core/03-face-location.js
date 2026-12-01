@@ -85,3 +85,21 @@ function getPos() {
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
   });
 }
+
+/* مشاركة الموقع المباشر: طول ما الموظف مسجّل حضور (ولسه ما انصرفش) والتطبيق مفتوح، بنبعت موقعه كل دقيقة لصفحة «الخريطة المباشرة».
+ * بيقف تلقائي بالانصراف. (التطبيق المثبّت ما يقدرش يبعت والشاشة مقفولة، فالنقطة بتتحدّث لما يفتح التطبيق.) */
+let _liveT = null;
+function liveTrack() {
+  if (!IS_APP || _liveT || !S.me || !S.me.user || S.me.user.is_admin || !navigator.geolocation) return;
+  const tick = () => {
+    const td = S.me && S.me.today;
+    if (document.hidden || !(td && td.check_in && !td.check_out)) return;
+    navigator.geolocation.getCurrentPosition(
+      (p) => api('/me/ping', 'POST', { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }).catch(() => {}),
+      () => {}, { enableHighAccuracy: false, timeout: 15000, maximumAge: 30000 });
+  };
+  window.liveTick = tick;
+  _liveT = setInterval(tick, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+  tick();
+}

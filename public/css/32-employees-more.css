@@ -99,3 +99,15 @@
 .pxm .pxnote { text-align: start; }
 .pxf { padding: 12px 18px; border-top: 1px solid var(--line); background: #f9fafb; display: flex; gap: 8px; justify-content: flex-start; }
 .modal .pxf .btn:not(.alt) { background: #0ea5e9; color: #fff !important; border: 0; }
+
+/* === الخريطة المباشرة === */
+.lm .lmh { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; } .lm .lmh h3 { margin: 0; } .lm .lmk { display: flex; gap: 6px; flex-wrap: wrap; margin-inline-start: auto; }
+.lmc { font-size: 12px; padding: 4px 10px; border-radius: 99px; background: #f3f4f6; } .lmc.g { background: #dcfce7; color: #166534; } .lmc.o { background: #ffedd5; color: #9a3412; }
+.lmg { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; }
+.lmmap { height: 560px; border-radius: 10px; border: 1px solid var(--line); z-index: 0; }
+.lmlist { height: 560px; overflow-y: auto; display: grid; align-content: start; gap: 6px; }
+.lmrow { display: flex; align-items: center; gap: 10px; text-align: start; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 8px 10px; cursor: pointer; font-family: inherit; }
+.lmrow:hover { background: #fafafa; } .lmrow span { flex: 1; min-width: 0; display: grid; } .lmrow b { font-size: 13px; } .lmrow small { color: #6b7280; font-size: 11.5px; } .lmrow em { font-style: normal; color: #6b7280; font-size: 11px; }
+.lmrow i, .lmpin i { width: 30px; height: 30px; border-radius: 50%; color: #fff; display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: 13px; flex: none; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.lmpin { background: none; border: 0; } .lmpin i { width: 34px; height: 34px; }
+@media (max-width: 800px) { .lmg { grid-template-columns: 1fr; } .lmmap { height: 380px; } .lmlist { height: auto; max-height: 300px; } }

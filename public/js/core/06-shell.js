@@ -13,7 +13,7 @@ function installApp() {
 // قائمة بمجموعات (زي الشاشة): عنصر مفرد أو مجموعة فيها عناصر فرعية
 const ATT_TABS = [
   ['att_calendar', 'تقويم العمل', 'users'], ['attendance', 'سجل الحضور', 'clock'], ['att_penalties', 'الجزاءات', 'grid'], ['att_assign', 'التكليفات', 'clock'],
-  ['att_taskrules', 'قواعد المهام', 'clock'], ['att_balance', 'سجل الرصيد', 'file'], ['att_open_in', 'تسجيلات الوصول المفتوحة', 'file'], ['att_checkins', 'تسجيلات الوصول', 'file'], ['att_open_shifts', 'الورديات المفتوحة', 'clock'],
+  ['att_taskrules', 'قواعد المهام', 'clock'], ['att_balance', 'سجل الرصيد', 'file'], ['att_open_in', 'تسجيلات الوصول المفتوحة', 'file'], ['att_checkins', 'تسجيلات الوصول', 'file'], ['att_open_shifts', 'الورديات المفتوحة', 'clock'], ['att_live', 'الخريطة المباشرة', 'pin'],
 ];
 const MENU = [
   { id: 'dashboard', ic: 'grid', t: 'لوحة المعلومات', ok: () => has('dashboard.view') },
@@ -135,6 +135,7 @@ async function boot() {
   } catch { return renderLogin(); }
   if (S.me.user.must_change) return forcePassword();
   renderShell();
+  liveTrack();
 }
 function forcePassword() {
   $('#app').innerHTML = `<div class="login"><form class="card" id="pf">

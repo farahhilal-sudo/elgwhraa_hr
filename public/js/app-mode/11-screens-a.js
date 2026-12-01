@@ -165,7 +165,7 @@ PAGES.home = async (view) => {
       const d = await captureFace(type === 'in' ? t('Confirm face to sign in') : t('Confirm face to sign out'), { photo: true, quick: true });
       await api('/attendance/punch', 'POST', { type, lat: pos && pos.lat, lng: pos && pos.lng, descriptor: d.descriptor, photo: d.photo });
       toast(type === 'in' ? t('Signed in ✔') : t('Signed out ✔'));
-      S.me = await api('/me'); loaded.clear(); await loadMonth(today.slice(0, 7)); draw();
+      S.me = await api('/me'); if (window.liveTick) setTimeout(window.liveTick, 500); loaded.clear(); await loadMonth(today.slice(0, 7)); draw();
     });
     if (btn.isConnected) btn.innerHTML = label;
   }
