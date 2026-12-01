@@ -122,7 +122,7 @@ PAGES.me = async (view) => {
       };
       const show = () => {
         const f = $('#ast').value, rows = list.filter((x) => !f || (f === 'ok' ? x.kind === 'ok' : f === 'late' ? x.kind === 'late' : f === 'abs' ? x.kind === 'abs' : ['off', 'leave'].includes(x.kind)));
-        const dur = (a) => { if (!a.check_in || !a.check_out) return ''; const mins = Math.round((new Date(a.check_out) - new Date(a.check_in)) / 60000); return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`; };
+        const dur = (a) => { if (!a.check_in || !a.check_out) return ''; const mins = Math.round((new Date(a.check_out) - new Date(a.work_start || a.check_in)) / 60000); return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`; };
         $('#myatt').innerHTML = rows.map(({ d, a, kind }) => {
           const dt = `<div class="adate" dir="ltr">${dmyDash(d)}</div>`;
           if (kind === 'off') return `<div class="arow off">${dt}<div class="amid">يوم إجازة مجدول</div></div>`;

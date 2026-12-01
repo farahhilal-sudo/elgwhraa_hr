@@ -1,6 +1,6 @@
 'use strict';
 /* routes/attendance-self.js — تسجيل الحضور والانصراف من الموظف وصور الحضور وسجل */
-const { haversine, isLatLng, isMonth, monthRange, toMin } = require('../lib/utils');
+const { haversine, isLatLng, isMonth, monthRange, toMin, workStartIso } = require('../lib/utils');
 const { auth, wrap } = require('../src/middleware');
 const { settings, tzParts } = require('../src/bootstrap');
 const { allowedLocations, can, faceDistance, parsePhoto, toId, validDescriptor } = require('../src/helpers');
@@ -54,8 +54,12 @@ app.post('/api/attendance/punch', auth, wrap(async (req, res) => {
   const dayShift = toMin(u.shift_end) > toMin(u.shift_start); // قيود الأوقات بتتطبق على الورديات داخل نفس اليوم
   if (type === 'in') {
     if (rec && rec.check_in) return res.status(409).json({ error: 'تم تسجيل الحضور اليوم بالفعل' });
+    // الحضور بيتفتح قبل بداية الوردية بنص ساعة (أو حسب «بداية تسجيل الحضور» في موعد العمل). قبل كده: خارج موعد العمل
+    if (dayShift) {
+      const open = sch && sch.earliest_in ? toMin(sch.earliest_in) : Math.max(0, toMin(u.shift_start) - 30);
+      if (now.minutes < open) return res.status(403).json({ error: `أنت خارج موعد العمل — تسجيل الحضور بيبدأ من الساعة ${ok12(`${Math.floor(open / 60)}:${open % 60}`)}` });
+    }
     if (sch && dayShift) {
-      if (sch.earliest_in && now.minutes < toMin(sch.earliest_in)) return res.status(403).json({ error: `تسجيل الحضور بيبدأ من الساعة ${ok12(sch.earliest_in)}` });
       if (sch.final_in && now.minutes > toMin(sch.final_in)) return res.status(403).json({ error: `انتهى وقت تسجيل الحضور لهذا اليوم (آخر وقت ${ok12(sch.final_in)})` });
     }
     const start = toMin(u.shift_start), grace = graceOf(u, st, pctx);
@@ -63,12 +67,13 @@ app.post('/api/attendance/punch', auth, wrap(async (req, res) => {
     const winEnd = sch && sch.ci_to && toMin(sch.ci_to) > start ? toMin(sch.ci_to) : start;
     const late = now.minutes > winEnd + grace ? now.minutes - start : 0;
     if (late > 0) { penBefore = await monthLate(u, st, now.date); penText = `تم تسجيل حضورك متأخراً ${late} دقيقة — تم خصم ${late} دقيقة من المرتب`; }
+    const wStart = workStartIso(iso, now.date, u.shift_start, st.timezone || 'Africa/Cairo');
     try {
       if (rec) {
-        const up = await db.run('UPDATE attendance SET check_in=?,in_lat=?,in_lng=?,in_face=?,late_minutes=?,in_loc=? WHERE id=? AND check_in IS NULL', iso, la, ln, score, late, where, rec.id);
+        const up = await db.run('UPDATE attendance SET check_in=?,in_lat=?,in_lng=?,in_face=?,late_minutes=?,in_loc=?,work_start=? WHERE id=? AND check_in IS NULL', iso, la, ln, score, late, where, wStart, rec.id);
         if (!up.rowCount) return res.status(409).json({ error: 'تم تسجيل الحضور اليوم بالفعل' });
       }
-      else await db.run('INSERT INTO attendance(user_id,date,check_in,in_lat,in_lng,in_face,late_minutes,in_loc) VALUES(?,?,?,?,?,?,?,?)', u.id, now.date, iso, la, ln, score, late, where);
+      else await db.run('INSERT INTO attendance(user_id,date,check_in,in_lat,in_lng,in_face,late_minutes,in_loc,work_start) VALUES(?,?,?,?,?,?,?,?,?)', u.id, now.date, iso, la, ln, score, late, where, wStart);
     } catch (e) {
       if (e.code === '23505') return res.status(409).json({ error: 'تم تسجيل الحضور اليوم بالفعل' });
       throw e;
@@ -82,6 +87,8 @@ app.post('/api/attendance/punch', auth, wrap(async (req, res) => {
       const inMin = tzParts(new Date(rec.check_in)).minutes, s0 = toMin(u.shift_start);
       endMin += Math.min(Math.max(inMin, s0), toMin(sch.ci_to)) - s0;
     }
+    // الحضور المتأخر: نهاية اليوم بتتأخر بنفس مدة التأخير (دخل 9:16 → يخلّص 5:16)، والانصراف قبلها انصراف مبكر
+    if (dayShift && rec.late_minutes > 0) endMin = Math.min(1439, endMin + rec.late_minutes);
     if (sch && dayShift) {
       if (sch.earliest_out && now.minutes < toMin(sch.earliest_out)) return res.status(403).json({ error: `الانصراف بيبدأ من الساعة ${ok12(sch.earliest_out)}` });
       if (sch.allow_early_out === false && now.minutes < endMin) return res.status(403).json({ error: 'الانصراف قبل نهاية الوردية غير مسموح' });

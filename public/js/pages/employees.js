@@ -272,7 +272,7 @@ PAGES.employees = async (view) => {
       $('#aEx').value = af.ex; $('#aSt').value = af.st;
       const weekend = String(S.me.settings.weekend_days || '').split(',').filter(Boolean).map(Number), today = todayStr();
       let list = [];
-      const dur = (a) => { if (!a.check_in || !a.check_out) return ''; const m = Math.round((new Date(a.check_out) - new Date(a.check_in)) / 60000); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+      const dur = (a) => { if (!a.check_in || !a.check_out) return ''; const m = Math.round((new Date(a.check_out) - new Date(a.work_start || a.check_in)) / 60000); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
       const t12 = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: TZ }) : '');
       const draw = () => {
         const f = af.st, ex = af.ex;

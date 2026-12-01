@@ -1,6 +1,6 @@
 'use strict';
 /* routes/attendance-admin.js — الحضور (إدارة): قائمة وتعديل يدوي وحذف */
-const { isDate, isHHMM, toMin, zonedToUtc } = require('../lib/utils');
+const { isDate, isHHMM, toMin, workStartIso, zonedToUtc } = require('../lib/utils');
 const { auth, need, wrap } = require('../src/middleware');
 const { settings, tzParts } = require('../src/bootstrap');
 const { audit, toId } = require('../src/helpers');
@@ -8,6 +8,8 @@ const { db } = require('../src/db');
 const { getPolicyCtx, graceOf, scheduleOf, syncAutoOvertime } = require('../src/payroll-engine');
 
 
+// نهاية الوردية الفعلية: بتتأخر بقدر التأخير (الوردية جوه اليوم بس)
+const endOf = (u, late) => Math.min(1439, toMin(u.shift_end) + (toMin(u.shift_end) > toMin(u.shift_start) ? Number(late) || 0 : 0));
 module.exports = function register(app) {
 
 /* ----- سجل الحضور للجميع ----- */
@@ -32,10 +34,10 @@ app.post('/api/attendance', auth, need('attendance.edit'), wrap(async (req, res)
   // نفس قاعدة تسجيل الحضور بالبصمة: الوصول لحد نهاية نطاق الحضور (ci_to) + السماحية مش تأخير، وغير كده التأخير بيتحسب من بداية الوردية
   const start = toMin(u.shift_start), winEnd = sch && sch.ci_to && toMin(sch.ci_to) > start ? toMin(sch.ci_to) : start;
   const late = check_in && toMin(check_in) > winEnd + grace ? toMin(check_in) - start : 0;
-  const early = check_out ? Math.max(0, toMin(u.shift_end) - toMin(check_out)) : 0;
-  await db.run(`INSERT INTO attendance(user_id,date,check_in,check_out,late_minutes,early_minutes,note,edited_by) VALUES(?,?,?,?,?,?,?,?)
-    ON CONFLICT(user_id,date) DO UPDATE SET check_in=excluded.check_in, check_out=excluded.check_out, late_minutes=excluded.late_minutes, early_minutes=excluded.early_minutes, note=excluded.note, edited_by=excluded.edited_by`,
-    u.id, date, ci, co, late, early, String(note).slice(0, 200), req.user.id);
+  const early = check_out ? Math.max(0, endOf(u, late) - toMin(check_out)) : 0;
+  await db.run(`INSERT INTO attendance(user_id,date,check_in,check_out,late_minutes,early_minutes,note,edited_by,work_start) VALUES(?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(user_id,date) DO UPDATE SET work_start=excluded.work_start, check_in=excluded.check_in, check_out=excluded.check_out, late_minutes=excluded.late_minutes, early_minutes=excluded.early_minutes, note=excluded.note, edited_by=excluded.edited_by`,
+    u.id, date, ci, co, late, early, String(note).slice(0, 200), req.user.id, ci ? workStartIso(ci, date, u.shift_start, tz) : null);
   await syncAutoOvertime(u, date, check_out ? toMin(check_out) : null, await settings());
   await audit(req, 'attendance.edit', `${u.name} ${date}`, `in=${check_in || '-'} out=${check_out || '-'}`);
   res.json({ ok: true });
@@ -49,7 +51,7 @@ app.post('/api/attendance/checkout', auth, need('attendance.edit'), wrap(async (
   const rec = await db.get('SELECT * FROM attendance WHERE user_id=? AND date=?', u.id, now.date);
   if (!rec || !rec.check_in) return res.status(400).json({ error: 'الموظف لم يسجّل حضوراً اليوم' });
   if (rec.check_out) return res.status(409).json({ error: 'تم تسجيل الانصراف بالفعل' });
-  const early = Math.max(0, toMin(u.shift_end) - now.minutes);
+  const early = Math.max(0, endOf(u, rec.late_minutes) - now.minutes);
   const note = ((rec.note ? rec.note + ' · ' : '') + 'انصراف سجّله ' + req.user.name).slice(0, 200);
   const up = await db.run('UPDATE attendance SET check_out=?, early_minutes=?, note=? WHERE id=? AND check_out IS NULL', new Date().toISOString(), early, note, rec.id);
   if (!up.rowCount) return res.status(409).json({ error: 'تم تسجيل الانصراف بالفعل' });
@@ -84,8 +86,8 @@ app.post('/api/attendance/punch', auth, need('attendance.edit'), wrap(async (req
     const pctx = await getPolicyCtx(), sch = scheduleOf(u, pctx), grace = graceOf(u, st, pctx);
     const start = toMin(u.shift_start), winEnd = sch && sch.ci_to && toMin(sch.ci_to) > start ? toMin(sch.ci_to) : start;
     const late = toMin(time) > winEnd + grace ? toMin(time) - start : 0;
-    if (rec) await db.run('UPDATE attendance SET check_in=?, late_minutes=?, in_loc=?, note=?, edited_by=? WHERE id=? AND check_in IS NULL', iso, late, where, mkNote(rec.note), req.user.id, rec.id);
-    else await db.run('INSERT INTO attendance(user_id,date,check_in,late_minutes,in_loc,note,edited_by) VALUES(?,?,?,?,?,?,?)', u.id, date, iso, late, where, mkNote(''), req.user.id);
+    if (rec) await db.run('UPDATE attendance SET check_in=?, work_start=?, late_minutes=?, in_loc=?, note=?, edited_by=? WHERE id=? AND check_in IS NULL', iso, workStartIso(iso, date, u.shift_start, tz), late, where, mkNote(rec.note), req.user.id, rec.id);
+    else await db.run('INSERT INTO attendance(user_id,date,check_in,late_minutes,in_loc,note,edited_by,work_start) VALUES(?,?,?,?,?,?,?,?)', u.id, date, iso, late, where, mkNote(''), req.user.id, workStartIso(iso, date, u.shift_start, tz));
     await audit(req, 'attendance.manual_checkin', `${u.name} ${date}`, `in=${time}`);
     return res.json({ ok: true });
   }
@@ -99,7 +101,7 @@ app.post('/api/attendance/punch', auth, need('attendance.edit'), wrap(async (req
   if (!rec || !rec.check_in) return res.status(400).json({ error: 'الموظف لم يسجّل حضوراً في هذا اليوم' });
   if (rec.check_out) return res.status(409).json({ error: 'تم تسجيل الانصراف بالفعل' });
   if (new Date(iso) <= new Date(rec.check_in)) return res.status(400).json({ error: 'وقت الانصراف لازم يكون بعد وقت الحضور' });
-  const early = rec.date === date ? Math.max(0, toMin(u.shift_end) - toMin(time)) : 0;
+  const early = rec.date === date ? Math.max(0, endOf(u, rec.late_minutes) - toMin(time)) : 0;
   const up = await db.run('UPDATE attendance SET check_out=?, early_minutes=?, out_loc=?, note=?, edited_by=? WHERE id=? AND check_out IS NULL', iso, early, where, mkNote(rec.note), req.user.id, rec.id);
   if (!up.rowCount) return res.status(409).json({ error: 'تم تسجيل الانصراف بالفعل' });
   await syncAutoOvertime(u, rec.date, toMin(time), st);

@@ -92,7 +92,7 @@ app.get('/api/dash/agg', auth, need('dashboard.view'), wrap(async (req, res) => 
           if (!wl) lateMinutes += lm; if (!we) { earlyMinutes += em; earlyMoney += (em / 60) * hourlyRate * lateFactor; }
           if (lm > 0 && !wl) tierTotal += tierDeduction(tiers, lm, dailyRate);
         }
-        if (inRange && a.check_out) worked += Math.max(0, (new Date(a.check_out) - new Date(a.check_in)) / 60000);
+        if (inRange && a.check_out) worked += Math.max(0, (new Date(a.check_out) - new Date(a.work_start || a.check_in)) / 60000);
       } else if (!covered.has(u.id + '|' + d) && d < today) {
         const f = fl('absent'), ab = absentDay(pen, st, { f, rates, occ, uid: u.id, ym });
         if (inRange) { if (!(f && !f.applied)) absentDays++; absentMoney += ab.amount; }

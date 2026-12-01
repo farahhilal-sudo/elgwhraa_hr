@@ -53,6 +53,7 @@ async function init() {
   await pool.query('CREATE TABLE IF NOT EXISTS breaks (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, date TEXT NOT NULL, start_at TEXT NOT NULL, end_at TEXT)');
   await pool.query('CREATE INDEX IF NOT EXISTS idx_breaks_user_date ON breaks(user_id, date)');
   await pool.query('ALTER TABLE attendance ADD COLUMN IF NOT EXISTS in_loc TEXT');
+  await pool.query('ALTER TABLE attendance ADD COLUMN IF NOT EXISTS work_start TEXT'); // بداية احتساب ساعات العمل (بعد بداية الوردية لو الحضور كان مبكر)
   await pool.query('ALTER TABLE attendance ADD COLUMN IF NOT EXISTS out_loc TEXT');
   await pool.query('ALTER TABLE attendance ADD COLUMN IF NOT EXISTS edited_by INTEGER');
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TEXT'); // تاريخ إيقاف الموظف (سجله القديم بيفضل محفوظ)

@@ -113,7 +113,7 @@ PAGES.home = async (view) => {
   // عدّاد ساعات العمل: بيبدأ من بداية الوردية (أو من وقت الحضور لو متأخر) وبيتقدّم لحد نهاية ساعات الوردية، وبيقف وقت الانصراف
   const hm = (s) => { const [h, m] = String(s).split(':').map(Number); return h * 60 + m; };
   const shiftMin = (hm(u.shift_end) - hm(u.shift_start) + 1440) % 1440 || 1440;
-  const workStart = (r) => { const ci = new Date(r.check_in).getTime(), early = hm(u.shift_start) - hm(isoHM(r.check_in)); return early > 0 && early < 720 ? ci + early * 60000 : ci; };
+  const workStart = (r) => { if (r.work_start) return new Date(r.work_start).getTime(); const ci = new Date(r.check_in).getTime(), early = hm(u.shift_start) - hm(isoHM(r.check_in)); return early > 0 && early < 720 ? ci + early * 60000 : ci; };
   const wkHtml = () => '<div class="xwk"><div class="xwkt"><b id="wkh">00</b><b id="wkm">00</b><b id="wks">00</b><em>' + t('Hours') + '</em></div><div class="xwkbar"><i id="wkf"></i></div></div>';
   const wkTick = (r) => {
     if (!$('#wkh')) return clearInterval(PAGES.home.t);
@@ -185,7 +185,7 @@ appDashboard = async function (view) {
     api('/payroll/mine?month=' + mo).catch(() => null), u.is_admin ? { rows: [] } : api(`/att/penalties/mine?from=${first}&to=${last}`).catch(() => ({ rows: [] }))]);
   const bl = rq.balances, left = (tot, used) => Math.max(0, Number(tot) - Number(used));
   const bal = [[left(bl.annual_total, bl.annual_used), 'Annual Leave'], [left(bl.emergency_total, bl.emergency_used), 'Casual Leave'], [left(bl.sick_total, bl.sick_used), 'Sick Leaves'], [Number(bl.permission_hours_month).toFixed(0), 'Permissions']];
-  const hrs = att.filter((r) => r.check_in && r.check_out).reduce((s, r) => s + (new Date(r.check_out) - new Date(r.check_in)) / 3600000, 0);
+  const hrs = att.filter((r) => r.check_in && r.check_out).reduce((s, r) => s + (new Date(r.check_out) - new Date(r.work_start || r.check_in)) / 3600000, 0);
   const attended = pm ? pm.present_days : att.filter((r) => r.check_in).length;
   const remote = rq.requests.filter((r) => r.type === 'work_mission' && r.status === 'approved').reduce((s, r) => { const a = r.from_date < first ? first : r.from_date, b = r.to_date > last ? last : r.to_date; return s + (b >= a ? daysIn(a, b) : 0); }, 0);
   const shiftH = Math.max(1, (Number(u.shift_end.slice(0, 2)) * 60 + Number(u.shift_end.slice(3)) - Number(u.shift_start.slice(0, 2)) * 60 - Number(u.shift_start.slice(3))) / 60);

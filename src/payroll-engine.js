@@ -188,7 +188,7 @@ async function computeMonth(user, month, st, tiers = []) {
         const a0 = attByDate[d];
         if (a0 && a0.check_in) {
           const rule = compRuleFor(pctx, [...(hol ? ['holiday'] : []), ...(isWeekend ? ['weekend'] : [])]);
-          const hrs = hoursBetween(a0.check_in, a0.check_out); // (كانت بتستخدم toMin على تاريخ ISO فبترجع NaN وقاعدة التعويض ما بتتطبقش أبداً)
+          const hrs = hoursBetween(a0.work_start || a0.check_in, a0.check_out); // (كانت بتستخدم toMin على تاريخ ISO فبترجع NaN وقاعدة التعويض ما بتتطبقش أبداً)
           if (rule && hrs >= (Number(rule.min_hours) || 0) && (Number(rule.min_hours) > 0 ? !!a0.check_out : true)) {
             offDaysWorked++;
             if (rule.mode === 'time_off') compDays += Number(rule.days) || 1;

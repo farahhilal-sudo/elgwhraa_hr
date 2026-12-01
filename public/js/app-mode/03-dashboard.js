@@ -29,7 +29,7 @@ async function appDashboard(view) {
       </div>
       <div class="dmini">${has('requests.view_all') ? `<button class="card" data-go="requests"><b>${d.pending_requests}</b><span>طلبات معلّقة</span></button>` : ''}<div class="card"><b>${d.missing_face}</b><span>بدون بصمة وجه</span></div></div>`;
   }
-  const hrs = att.filter((r) => r.check_in && r.check_out).reduce((s, r) => s + (new Date(r.check_out) - new Date(r.check_in)) / 3600000, 0);
+  const hrs = att.filter((r) => r.check_in && r.check_out).reduce((s, r) => s + (new Date(r.check_out) - new Date(r.work_start || r.check_in)) / 3600000, 0);
   const present = pm ? pm.present_days : att.filter((r) => r.check_in).length;
   const mname = (m) => `${MONTHS_AR[Number(m.slice(5)) - 1]}-${m.slice(0, 4)}`;
   view.innerHTML = owner ? (stats || '<div class="empty">لا توجد بيانات</div>') : `<h3 class="dsec">الرصيد</h3><div class="dbal">${bal.map(([v, l]) => `<div class="card"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
