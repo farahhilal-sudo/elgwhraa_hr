@@ -149,3 +149,4 @@ app.delete('/api/adjustments/:id', auth, need('payroll.manage'), wrap(async (req
   res.json({ ok: true });
 }));
 };
+module.exports.monthRow = monthRow;

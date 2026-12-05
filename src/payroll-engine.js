@@ -155,11 +155,12 @@ async function computeMonth(user, month, st, tiers = []) {
   // تعديل يدوي لقيمة جزاء يوم معيّن (بدل القيمة اللي بتطلع من السياسة): بيتحسب مبلغه بدل الحساب العادي
   const ovMap = new Map(flagRows.filter((f) => f.applied && f.ov_value !== null && f.ov_value !== undefined).map((f) => [f.date + '|' + f.kind, f]));
   const occ = occurrences();
-  const covered = new Set();
-  let overtimeHours = 0, permissionHours = 0;
+  const covered = new Set(), unpaidDaysSet = new Set();
+  let overtimeHours = 0, permissionHours = 0, unpaidPermHours = 0, unpaidLeaveCount = 0;
   const otRaw = []; // طلبات الإضافي المحسوبة (للتفاصيل في صفحة المرتبات)
   for (const r of reqs) {
-    if (LEAVE_TYPES.includes(r.type)) for (const d of eachDay(r.from_date, r.to_date)) covered.add(d);
+    if (LEAVE_TYPES.includes(r.type)) for (const d of eachDay(r.from_date, r.to_date)) { covered.add(d); if (r.type === 'unpaid_leave') unpaidDaysSet.add(d); }
+    if (r.type === 'unpaid_permission' && r.from_date >= first && r.from_date <= last) unpaidPermHours += r.hours || 0;
     if (r.type === 'overtime' && !skipOt && r.from_date >= first && r.from_date <= last) { const ph = policyOvertime(ot, r.hours || 0); overtimeHours += ph; otRaw.push({ r, ph }); }
     if (r.type === 'permission' && r.from_date >= first && r.from_date <= last) permissionHours += r.hours || 0;
   }
@@ -220,7 +221,7 @@ async function computeMonth(user, month, st, tiers = []) {
         // انصراف ناقص: يوم فات فيه حضور من غير انصراف
         if (pen && pen.partial_on && !a.check_out && d < today) { partialDays++; partialTotal += partialAmount(pen, dailyRate); }
       }
-      else if (covered.has(d)) leaveDays++;
+      else if (covered.has(d)) { leaveDays++; if (unpaidDaysSet.has(d)) unpaidLeaveCount++; }
       else if (d < today && needPunch) {
         const f = flagMap.get(d + '|absent');
         const ab = absentDay(pen, st, { f, rates: { dailyRate, hourlyRate }, occ, uid: user.id, ym: month, weight: dayWeight });
@@ -263,7 +264,9 @@ async function computeMonth(user, month, st, tiers = []) {
   // قسط القرض بيتحصل آخر يوم في الشهر: بيدخل المرتب لما الشهر يخلص (أو اليوم يبقى آخر يوم فيه)
   const loanItems = loanRows.filter((l) => l.include_payroll !== 0).flatMap((l) => loanSchedule(l, today).filter((x) => x.month === month && x.due <= today).map((x) => ({ loan_id: l.id, name: l.name, n: x.n, of: l.installments, amount: x.amount, due: x.due })));
   const loanDeduction = round2(loanItems.reduce((t, x) => t + x.amount, 0));
-  const totalDeductions = round2(lateDeduction + absenceDeduction + manualDeductions + penalties + loanDeduction);
+  // الإجازة والإذن بدون مرتب: بيتخصم أجر الأيام/الساعات (من غير جزاء غياب)
+  const unpaidDeduction = round2(unpaidLeaveCount * dailyRate + unpaidPermHours * hourlyRate);
+  const totalDeductions = round2(lateDeduction + absenceDeduction + manualDeductions + penalties + loanDeduction + unpaidDeduction);
   return {
     user_id: user.id, name: user.name, job_title: user.job_title, department: user.department, month,
     base_salary: user.base_salary, allowances: user.allowances, accrued_days: accruedDays, accrued_basic: accruedBasic, accrued_allowances: accruedAllowances,
@@ -272,7 +275,7 @@ async function computeMonth(user, month, st, tiers = []) {
     late_days: lateDays, late_minutes: lateMinutes, early_minutes: earlyMinutes, partial_days: partialDays, overtime_hours: overtimeHours, permission_hours: permissionHours,
     penalty_policy: pen ? pen.name : null, overtime_policy: ot ? ot.name : null, leave_profile: prof ? prof.name : null,
     holiday_days: holidayDays, off_days_worked: offDaysWorked, comp_days: compDays, compensation_pay: compensationPay,
-    overtime_pay: overtimePay, overtime_items: overtimeItems, bonuses, late_deduction: lateDeduction, absence_deduction: absenceDeduction,
+    overtime_pay: overtimePay, overtime_items: overtimeItems, bonuses, late_deduction: lateDeduction, absence_deduction: absenceDeduction, unpaid_deduction: unpaidDeduction, unpaid_leave_days: unpaidLeaveCount, unpaid_permission_hours: unpaidPermHours,
     manual_deductions: manualDeductions, manual_social: manualSocial, manual_medical: manualMedical, manual_tax: manualTax, manual_other: manualOther, penalties, loan_deduction: loanDeduction, loan_items: loanItems, gross, total_deductions: totalDeductions,
     net: round2(gross - totalDeductions), adjustments: adj,
   };

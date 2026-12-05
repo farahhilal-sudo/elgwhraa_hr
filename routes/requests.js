@@ -121,7 +121,7 @@ app.post('/api/requests', auth, wrap(async (req, res) => {
   if (daysBetween(from_date, to_date) > 366) return res.status(400).json({ error: 'مدة الطلب لا تزيد عن 366 يوم' });
   const ruleErr = (await checkLeaveRules(target, type, from_date, to_date)) || (type === 'permission' ? await checkPermRules(target, from_date, hours) : null);
   if (ruleErr) return res.status(400).json({ error: ruleErr });
-  if (['overtime', 'permission'].includes(type) && !(Number(hours) > 0 && Number(hours) <= 24)) return res.status(400).json({ error: 'حدد عدد الساعات' });
+  if (['overtime', 'permission', 'unpaid_permission'].includes(type) && !(Number(hours) > 0 && Number(hours) <= 24)) return res.status(400).json({ error: 'حدد عدد الساعات' });
   // قواعد التعيين: موعد عمل مقفول عن التعيين لا يُطلب إلا من المدير أو صاحب صلاحية الإعدادات
   if (type === 'schedule_req' && meta && /^\d{2}:\d{2}$/.test(meta.start || '') && /^\d{2}:\d{2}$/.test(meta.end || '') && !(req.user.is_admin || can(req.user, 'settings.manage'))) {
     const hh = (t) => String(t).split(':').map(Number).join(':');
@@ -130,7 +130,7 @@ app.post('/api/requests', auth, wrap(async (req, res) => {
   }
   const metaStr = JSON.stringify(meta && typeof meta === 'object' ? meta : {}).slice(0, 800);
   const id = await db.insert('INSERT INTO requests(user_id,type,from_date,to_date,hours,reason,amount,created_by,meta) VALUES(?,?,?,?,?,?,?,?,?)',
-    target.id, type, from_date, ['overtime', 'permission', 'attendance_edit', 'expense', 'loan', ...Object.keys(MGR_TYPES)].includes(type) ? from_date : to_date, Number(hours) || 0, String(reason).slice(0, 500), Number(amount) || 0, req.user.id, metaStr);
+    target.id, type, from_date, ['overtime', 'permission', 'unpaid_permission', 'ignore_exception', 'attendance_edit', 'expense', 'loan', ...Object.keys(MGR_TYPES)].includes(type) ? from_date : to_date, Number(hours) || 0, String(reason).slice(0, 500), Number(amount) || 0, req.user.id, metaStr);
   await notifyManagers(`طلب جديد (${ALL_TYPES[type]}) من ${req.user.name}${target.id !== req.user.id ? ' بخصوص ' + target.name : ''}`, req.user.id);
   if (target.id !== req.user.id) await notify(target.id, `تم تقديم طلب (${ALL_TYPES[type]}) نيابةً عنك بواسطة ${req.user.name}`, 'req_decision');
   res.json({ id });
@@ -176,6 +176,11 @@ async function applyRequestEffect(r, by, loanCfg) {
     // المدير بيحدد الأقساط وتواريخها وقت الموافقة (loan.schedule). لو ما حددش: عدد الأقساط اللي طلبه الموظف شهرياً
     const inst = Math.min(60, Math.max(1, parseInt(meta.installments, 10) || 1)), l = loanCfg || {};
     await app.locals.createLoan({ user_id: r.user_id, name: l.name || 'سلفة', amount: r.amount, installments: inst, schedule: l.schedule, include_payroll: l.include_payroll, date: isDate(l.date) ? l.date : tzParts().date, note: r.reason, request_id: r.id, by });
+  }
+  else if (r.type === 'ignore_exception') {
+    // تجاهل استثناء: بعد الموافقة بيتعفى الموظف من جزاءات اليوم (تأخير + انصراف مبكر + غياب)
+    for (const kind of ['late', 'early', 'absent']) await db.run(`INSERT INTO penalty_flags(user_id,date,kind,applied,note,by_user,by_name,at) VALUES(?,?,?,?,?,?,?,?)
+      ON CONFLICT(user_id,date,kind) DO UPDATE SET applied=0, note=excluded.note, by_user=excluded.by_user, by_name=excluded.by_name, at=excluded.at`, r.user_id, r.from_date, kind, 0, 'تجاهل استثناء (طلب موافَق عليه)', by.id, by.name, new Date().toISOString());
   }
   else if (r.type === 'suspend_req') await db.run('UPDATE users SET active=0, suspended_at=? WHERE id=? AND is_admin=0 AND active=1', tzParts().date, r.user_id);
   else if (r.type === 'transfer_req') {

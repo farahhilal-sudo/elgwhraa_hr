@@ -26,9 +26,9 @@ const REQUEST_TYPES = {
   shift_change: 'تغيير وردية',
   attendance_edit: 'طلب تعديل حضور',
 };
-const LEAVE_TYPES = ['annual_leave', 'sick_leave', 'emergency_leave', 'work_mission'];
+const LEAVE_TYPES = ['annual_leave', 'sick_leave', 'emergency_leave', 'work_mission', 'unpaid_leave'];
 // أنواع إضافية بيقدمها الموظف نفسه
-Object.assign(REQUEST_TYPES, { expense: 'مطالبة نفقات', loan: 'قرض', shift_swap: 'تبادل ورديات', leave_swap: 'تبادل إجازات' });
+Object.assign(REQUEST_TYPES, { unpaid_leave: 'إجازة بدون مرتب', unpaid_permission: 'إذن بدون مرتب', ignore_exception: 'تجاهل استثناء', expense: 'مطالبة نفقات', loan: 'قرض', shift_swap: 'تبادل ورديات', leave_swap: 'تبادل إجازات' });
 // أنواع بيبدأها المدير/الموارد البشرية (محتاجة صلاحية requests.approve) وليها أثر لما تتقبل
 const MGR_TYPES = { bonus_req: 'مكافأة', deduction_req: 'خصم', allowance_req: 'صرف بدل', join_req: 'انضمام', suspend_req: 'إيقاف', transfer_req: 'تحويل', schedule_req: 'جدول', bulk_req: 'طلب جماعي', penalty_req: 'جزاء' };
 const ALL_TYPES = { ...REQUEST_TYPES, ...MGR_TYPES };
