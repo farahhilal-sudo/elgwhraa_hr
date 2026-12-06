@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>face</title></head>
+<body>
+<!-- صفحة مساعدة لتطبيق الموبايل: بتحسب بصمة الوجه (نفس face-api اللي في الموقع) من صورة السيلفي، عشان تتطابق مع البصمة المسجلة -->
+<script>
+(function () {
+  var CDN = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13';
+  function post(o) { try { Face.postMessage(JSON.stringify(o)); } catch (e) { /* خارج التطبيق */ } }
+  var ready = false;
+  var s = document.createElement('script');
+  s.src = CDN + '/dist/face-api.js';
+  s.onload = function () {
+    var M = CDN + '/model/';
+    Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(M), faceapi.nets.faceLandmark68Net.loadFromUri(M), faceapi.nets.faceRecognitionNet.loadFromUri(M)])
+      .then(function () { ready = true; post({ ready: true }); })
+      .catch(function () { post({ fatal: 'تعذّر تحميل نظام التعرّف على الوجه، تأكد من الإنترنت' }); });
+  };
+  s.onerror = function () { post({ fatal: 'تعذّر تحميل نظام التعرّف على الوجه، تأكد من الإنترنت' }); };
+  document.head.appendChild(s);
+
+  window.computeDescriptor = function (dataUrl) {
+    if (!ready) return post({ error: 'نظام الوجه لسه بيجهز، حاول تاني' });
+    var img = new Image();
+    img.onload = async function () {
+      try {
+        var d = null;
+        for (var i = 0; i < 3 && !d; i++) {
+          d = await faceapi.detectSingleFace(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 })).withFaceLandmarks().withFaceDescriptor();
+        }
+        if (!d) return post({ error: 'مش لاقي وجه واضح، قرّب وزوّد الإضاءة' });
+        post({ descriptor: Array.prototype.slice.call(d.descriptor) });
+      } catch (e) { post({ error: 'تعذّر قراءة الوجه، حاول تاني' }); }
+    };
+    img.onerror = function () { post({ error: 'الصورة غير صالحة' }); };
+    img.src = dataUrl;
+  };
+})();
+</script></body></html>
