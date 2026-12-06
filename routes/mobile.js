@@ -54,6 +54,12 @@ module.exports = function register(app) {
       app.handle(req, res, next);
     }).catch((e) => res.status(e.status || 400).json({ error: e.message || 'بيانات غير صحيحة' }));
   };
+  // سجل بسيط لطلبات الموبايل (الطريقة، المسار، الحالة، الزمن) عشان تتبع أي بطء من لوج الاستضافة
+  app.use(BASE, (req, res, next) => {
+    const t0 = Date.now(), url = req.originalUrl.split('?')[0];
+    res.on('finish', () => console.log(`[mobile] ${req.method} ${url} ${res.statusCode} ${Date.now() - t0}ms`));
+    next();
+  });
   const fail = (status, message) => Object.assign(new Error(message), { status });
   const get = (path, ...h) => app.get(BASE + path, ...h);
   const send = (res, data) => res.json({ data });
