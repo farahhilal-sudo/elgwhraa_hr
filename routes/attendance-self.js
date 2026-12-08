@@ -95,7 +95,7 @@ app.post('/api/attendance/punch', auth, wrap(async (req, res) => {
     }
     const early = Math.max(0, endMin - now.minutes);
     if (early > 0) { penBefore = await monthLate(u, st, now.date); penText = `تم تسجيل انصرافك قبل الموعد بـ ${early} دقيقة — تم خصم ${early} دقيقة من المرتب`; }
-    await db.run('DELETE FROM live_locations WHERE user_id=?', u.id); // التتبّع بيقف بالانصراف
+    if ((await settings()).live_track_mode !== 'always') await db.run('DELETE FROM live_locations WHERE user_id=?', u.id); // التتبّع بيقف بالانصراف (إلا في وضع «طول اليوم»)
     const up = await db.run('UPDATE attendance SET check_out=?,out_lat=?,out_lng=?,out_face=?,early_minutes=?,out_loc=? WHERE id=? AND check_out IS NULL', iso, la, ln, score, early, where, rec.id);
     if (!up.rowCount) return res.status(409).json({ error: 'تم تسجيل الانصراف اليوم بالفعل' });
     await syncAutoOvertime(endMin === toMin(u.shift_end) ? u : { ...u, shift_end: `${Math.floor(endMin / 60) % 24}:${String(endMin % 60).padStart(2, '0')}` }, now.date, now.minutes, st); // الدقايق بعد نهاية الشفت بتتحسب إضافي

@@ -116,6 +116,7 @@ module.exports = function register(app) {
   app.post(BASE + '/me/password', auth, via('/api/me/password', { body: (b) => ({ old_password: b.old_password || b.current_password || '', new_password: b.new_password || b.password || '' }) }));
   // الموقع المباشر: التطبيق بيبعته في الخلفية طول الوردية
   app.post(BASE + '/me/ping', auth, via('/api/me/ping'));
+  app.get(BASE + '/me/tracking', auth, via('/api/me/tracking'));
 
   /* ---------------- الجدول وتسجيل الحضور ---------------- */
   get('/schedule', auth, wrap(async (req, res) => {
@@ -123,10 +124,18 @@ module.exports = function register(app) {
     let to = isDate(d10(req.query.to)) ? d10(req.query.to) : from;
     if (to < from) to = from;
     if (to > new Date(new Date(from + 'T00:00:00Z').getTime() + 62 * 864e5).toISOString().slice(0, 10)) to = new Date(new Date(from + 'T00:00:00Z').getTime() + 62 * 864e5).toISOString().slice(0, 10);
-    const [st, pctx, att, reqs] = await Promise.all([settings(), getPolicyCtx(),
-      db.all('SELECT date,check_in,check_out FROM attendance WHERE user_id=? AND date BETWEEN ? AND ?', u.id, from, to),
-      db.all("SELECT type,from_date,to_date FROM requests WHERE user_id=? AND status='approved' AND to_date>=? AND from_date<=?", u.id, from, to)]);
+    const [st, pctx, att, reqs, tiers] = await Promise.all([settings(), getPolicyCtx(),
+      db.all('SELECT date,check_in,check_out,in_loc,out_loc,late_minutes,early_minutes FROM attendance WHERE user_id=? AND date BETWEEN ? AND ?', u.id, from, to),
+      db.all("SELECT type,from_date,to_date FROM requests WHERE user_id=? AND status='approved' AND to_date>=? AND from_date<=?", u.id, from, to),
+      require('../src/payroll-engine').getTiers()]);
     const weekend = String(st.weekend_days || '').split(',').filter(Boolean).map(Number), hmap = holidayMap(pctx, from, to), sch = scheduleOf(u, pctx);
+    // رقم شريحة التأخير (ترتيبها بين الشرائح)، أو null لو مفيش شريحة مطابقة
+    const tierOf = (m) => { const i = tiers.findIndex((t) => m >= t.from_minutes && (t.to_minutes === null || m <= t.to_minutes)); return i < 0 ? null : i + 1; };
+    const recOf = (a) => (a && a.check_in ? {
+      sign_in: { time: instantIso(a.check_in), place: a.in_loc || '' },
+      sign_out: a.check_out ? { time: instantIso(a.check_out), place: a.out_loc || '' } : null,
+      late_minutes: Number(a.late_minutes) || 0, late_tier: Number(a.late_minutes) > 0 ? tierOf(Number(a.late_minutes)) : null,
+    } : null);
     const byDate = Object.fromEntries(att.map((a) => [a.date, a])), leave = new Set();
     for (const r of reqs) if (LEAVE_TYPES.includes(r.type)) for (const d of eachDay(r.from_date, r.to_date)) leave.add(d);
     const s = toMin(u.shift_start), e = toMin(u.shift_end), over = e <= s;
@@ -135,7 +144,7 @@ module.exports = function register(app) {
     const days = [...eachDay(from, to)].map((d) => {
       const a = byDate[d], dow = new Date(d + 'T00:00:00Z').getUTCDay(), off = weekend.includes(dow) || hmap.has(d) || leave.has(d);
       const shift = off && !(a && a.check_in) ? null : { start: localIso(d, u.shift_start), end: localIso(d, u.shift_end, over ? 1 : 0), sign_in_from: localIso(d, open), sign_in_to: localIso(d, close, over && toMin(close) <= s ? 1 : 0) };
-      return { date: d, shift, signed_in: !!(a && a.check_in), signed_out: !!(a && a.check_out) };
+      return { date: d, shift, signed_in: !!(a && a.check_in), signed_out: !!(a && a.check_out), record: recOf(a) };
     });
     send(res, days);
   }));
