@@ -70,6 +70,17 @@ Timer.periodic(const Duration(seconds: 60), (t) async {
 });
 ```
 
+## تطبيق الموبايل `/api/mobile/v1` (الرد دايماً `{ "data": ... }`)
+| الطلب | الوصف |
+|---|---|
+| `GET /me` | بيرجّع `is_admin` و`can_approve`؛ لو `is_admin` التطبيق بيفتح واجهة المالك (لوحة المعلومات، الطلبات، الموظفون، القائمة) من غير تاب الجدول |
+| `GET /loans` | قروضي: طلبات القروض (pending/rejected) + القروض الموافق عليها بأقساطها (`schedule`, `paid`, `remaining`) |
+| `POST /loans` | طلب قرض `{amount, installments, reason}` ← بيتسجل كطلب نوع `loan` فيظهر في الموقع «الطلبات ← وارد ← قرض» وعند المدير في التطبيق |
+| `GET /admin/dashboard` | أرقام اليوم: `employees, on_time, late, day_off, no_punch, on_leave, absent, pending_requests` (صلاحية `dashboard.view`) |
+| `GET /admin/requests?status=pending` | الطلبات الواردة بكل أنواعها (صلاحية `requests.view_all`) |
+| `POST /admin/requests/:id/approve` / `/reject` | قبول/رفض (صلاحية `requests.approve`). قبول القرض بيعمل أقساط شهرية متساوية بعدد الأقساط المطلوبة (التخصيص الكامل من الموقع) |
+| `GET /admin/employees?date=YYYY-MM-DD` | الموظفون مع الوردية ووقت الحضور والانصراف في اليوم (صلاحية `employees.view`) |
+
 ## ملاحظات
 - **الإشعارات الفورية (Push/FCM) غير موجودة** في الباك إند حاليًا. التطبيق يقرأ `unread` من `GET /me` و`GET /app/notifications` (polling عند فتح التطبيق). لو عايز Push حقيقي نضيف FCM في السيرفر.
 - **Flutter Web:** السيرفر ما فيهوش CORS. التطبيق المحمول مش محتاجه. لو هتبني نسخة ويب من فلاتر على دومين تاني لازم نضيف `cors` للسيرفر.
