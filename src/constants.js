@@ -37,7 +37,9 @@ const ON_BEHALF = ['bonus_req', 'deduction_req', 'allowance_req', 'suspend_req',
 
 const DEFAULT_SETTINGS = {
   company_name: 'GWHRAA HR',
-  live_track_mode: 'shift', // الخريطة المباشرة: 'shift' = أثناء الحضور فقط، 'always' = طول اليوم (للموظفين اللي وافقوا من التطبيق)
+  penalty_days_divisor: '30', // لما الجزاءات على الأساسي: أجر اليوم = الأساسي ÷ الرقم ده (ثابت 30)
+  penalty_basis: 'basic', // الجزاءات (تأخير/انصراف مبكر/غياب) بتتحسب على: 'basic' = الأساسي بس، 'total' = الأساسي + البدلات
+  live_track_mode: 'always', // الخريطة المباشرة: 'shift' = أثناء الحضور فقط، 'always' = طول اليوم (للموظفين اللي وافقوا من التطبيق)
   timezone: 'Africa/Cairo',
   work_lat: '',
   work_lng: '',

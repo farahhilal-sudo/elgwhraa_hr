@@ -45,7 +45,25 @@ const MENU = [
 ];
 const menuVisible = () => MENU.map((m) => (m.g ? { ...m, items: m.items.filter((i) => i[2]()) } : m)).filter((m) => (m.g ? m.items.length : m.ok()));
 const allPages = () => [...menuVisible().flatMap((m) => (m.g ? m.items.map((i) => i[0]) : [m.id])), ...(has('requests.view_all') ? ['requests_classic'] : [])];
-function go(page, opts = {}) { S.empProfileId = null; S.page = page; if (opts.tab) S.metab = opts.tab; S.q = opts.q || ''; renderShell(); window.scrollTo(0, 0); }
+/* زرار الرجوع: يرجع خطوة جوه الموقع ومايخرجش منه (أول مدخل في التاريخ = حارس بنرجّع منه لنفس الصفحة) */
+let _navInit = false;
+function navInit() {
+  if (_navInit) return; _navInit = true;
+  try {
+    history.replaceState({ base: true }, '');
+    history.pushState({ p: S.page || 'home' }, '');
+    window.addEventListener('popstate', (e) => {
+      const st = e.state || {};
+      if (st.p && st.p !== S.page) { S.empProfileId = null; S.page = st.p; S.q = ''; renderShell(); window.scrollTo(0, 0); }
+      else if (!st.p) history.pushState({ p: S.page || 'home' }, ''); // وصلنا للحارس: خليك في الموقع
+    });
+  } catch { /* تجاهل */ }
+}
+function go(page, opts = {}) {
+  navInit();
+  if (page !== S.page) { try { history.pushState({ p: page }, ''); } catch { /* تجاهل */ } }
+  S.empProfileId = null; S.page = page; if (opts.tab) S.metab = opts.tab; S.q = opts.q || ''; renderShell(); window.scrollTo(0, 0);
+}
 function menuHtml(sheet) {
   return menuVisible().map((m) => {
     if (!m.g) return `<button class="navi ${m.id === S.page ? 'on' : ''}" data-p="${m.id}">${ico(m.ic)}<span>${m.t}</span></button>`;
@@ -188,3 +206,4 @@ async function showNotes() {
 
 /* ====== الصفحات ====== */
 const PAGES = {};
+window.addEventListener('load', () => setTimeout(navInit, 0));

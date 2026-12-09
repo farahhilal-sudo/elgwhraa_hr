@@ -23,6 +23,8 @@ app.put('/api/settings', auth, need('settings.manage'), wrap(async (req, res) =>
   for (const k of Object.keys(DEFAULT_SETTINGS)) {
     if (b[k] === undefined) continue;
     const v = String(b[k]).trim();
+    if (k === 'penalty_days_divisor' && !(Number(v) >= 1 && Number(v) <= 31)) return res.status(400).json({ error: 'مقسوم الجزاءات لازم بين 1 و 31' });
+    if (k === 'penalty_basis' && !['basic', 'total'].includes(v)) return res.status(400).json({ error: 'أساس الجزاءات غير صالح' });
     if (k === 'live_track_mode' && !['shift', 'always'].includes(v)) return res.status(400).json({ error: 'وضع تتبع غير صالح' });
     if (['work_lat', 'work_lng'].includes(k) && v !== '' && !isFinite(Number(v))) return res.status(400).json({ error: 'إحداثيات غير صحيحة' });
     if (['radius_m', 'grace_minutes', 'late_factor', 'absence_factor', 'overtime_factor', 'overtime_minute_rate'].includes(k) && !(Number(v) >= 0)) return res.status(400).json({ error: 'قيمة رقمية غير صحيحة' });

@@ -34,7 +34,11 @@ function userRates(user, month, st, shiftHours) {
   const base = Number(user.base_salary) || 0, total = base + (Number(user.allowances) || 0);
   const days = wageDays(st, month), hours = Math.max(1, Number(shiftHours) || 8);
   const dailyRate = total / days;
-  return { wageDays: days, dailyRate, hourlyRate: dailyRate / hours, basicDaily: base / days, basicHourly: base / days / hours };
+  // أجر اليوم/الساعة للجزاءات (تأخير/انصراف مبكر/غياب): على الأساسي بس (الافتراضي) أو على الأساسي + البدلات (penalty_basis = 'total')
+  const penOnTotal = st.penalty_basis === 'total';
+  const penDiv = Math.max(1, Number(st.penalty_days_divisor) || 30); // مقسوم ثابت للجزاءات (30 زي مواريد)
+  const penDailyRate = penOnTotal ? dailyRate : base / penDiv;
+  return { wageDays: days, dailyRate, hourlyRate: dailyRate / hours, basicDaily: base / days, basicHourly: base / days / hours, penDailyRate, penHourlyRate: penDailyRate / hours };
 }
 
 // قيمة بند بالأيام (مكافأة/جزاء/خصم): الأيام × (الأساسي أو الأساسي + البدلات) ÷ المقسوم عليه (26 افتراضياً)

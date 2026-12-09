@@ -78,14 +78,14 @@ const fakeDb = {
 };
 const stub = (rel, exports) => { const f = require.resolve(path.join('..', rel)); require.cache[f] = { id: f, filename: f, loaded: true, exports }; };
 stub('src/db.js', { db: fakeDb, pool: {}, NOW: 'now()' });
-stub('src/bootstrap.js', { tzParts: () => ({ date: ST.today, minutes: 12 * 60 }), settings: async () => ({}) });
+stub('src/bootstrap.js', { tzParts: () => ({ date: ST.today, minutes: ST.minutes || 12 * 60 }), settings: async () => ({}) });
 const { computeMonth, invalidatePolicyCtx } = require('../src/payroll-engine');
 const USER = { id: 1, name: 'موظف', base_salary: 4000, allowances: 2000, shift_start: '09:00', shift_end: '17:00', hire_date: '2020-01-01', active: 1, is_admin: 0 };
 const POL = { grace: 10, early_grace: 0, late_on: true, early_on: true, partial_on: false, absence_on: true, absence_factor: 3, late_method: 'minutes', early_method: 'minutes', late_over: 'absent', early_over: 'absent',
   tiers: [{ from: 11, to: 540, kind: 'minutes', value: 2 }], early_tiers: [{ from: 1, to: 540, kind: 'minutes', value: 3 }], rep_late: [], rep_early: [], rep_absent: [] };
 const setup = (pol, att) => { invalidatePolicyCtx(); Object.assign(ST, { att, cfg: [{ id: 1, kind: 'penalty_policy', name: 'p', active: 1, data: JSON.stringify(pol) }, { id: 10, kind: 'schedule', name: 's', active: 1, data: JSON.stringify({ start: '09:00', end: '17:00', penalty_id: 1 }) }] }); };
 const day = (date, o = {}) => ({ date, check_in: `${date}T07:00:00.000Z`, check_out: `${date}T15:00:00.000Z`, late_minutes: 0, early_minutes: 0, ...o });
-const SETT = { weekend_days: '5,6' };
+const SETT = { weekend_days: '5,6', penalty_basis: 'total' };
 
 test('computeMonth: سياسة الجوهرة — غياب يوم = 3 أيام، وتأخير 30 دقيقة (20 داخل الشريحة × 2)', async () => {
   // فبراير 2027 (28 يوم): الاثنين 1 غايب، والثلاثاء 2 متأخر 30 دقيقة، والأربعاء 3 انصراف مبكر 60 دقيقة
@@ -117,4 +117,18 @@ test('computeMonth: تكرار الغياب + الموافقة', async () => {
   const p = await computeMonth(USER, '2027-02', SETT, []);
   assert.equal(p.absence_deduction, 0); // لسه ما اتوافقش عليه
   assert.equal(p.absent_days, n);
+});
+
+test('مرتب دعاء (مرجع مواريد): أساسي 3000 + بدل 1000 — الاستحقاق ÷ 31 والجزاءات على الأساسي ÷ 30', async () => {
+  ST.today = '2026-12-09'; ST.minutes = 18 * 60; // بعد نهاية الوردية: اليوم بيتحسب
+  const U = { ...USER, base_salary: 3000, allowances: 1000 };
+  const P = { ...POL, grace: 0, tiers: [{ from: 1, to: 540, kind: 'minutes', value: 1 }], absence_factor: 1 };
+  // ديسمبر 2026: الجمعة 4 إجازة. حضور 1،3،7،8 (تأخير 6 و10 دقايق) — غياب 2،5،6
+  setup(P, [day('2026-12-01'), day('2026-12-03', { late_minutes: 6 }), day('2026-12-07', { late_minutes: 10 }), day('2026-12-08')]);
+  const r = await computeMonth(U, '2026-12', { weekend_days: '5' }, []);
+  ST.minutes = 0;
+  assert.equal(r.accrued_basic, 870.97); assert.equal(r.accrued_allowances, 290.32); assert.equal(r.gross, 1161.29);
+  assert.equal(r.absent_days, 3); assert.equal(r.absence_deduction, 300); // 3 × (3000 ÷ 30)
+  assert.equal(r.late_deduction, 3.33);                                    // 6د = 1.25 + 10د = 2.08 (أجر الدقيقة 0.2083)
+  assert.equal(r.net, r2(1161.29 - 303.33));
 });

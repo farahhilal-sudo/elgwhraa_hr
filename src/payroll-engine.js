@@ -173,7 +173,7 @@ async function computeMonth(user, month, st, tiers = []) {
   const needPunch = !(sch && sch.require_start === false); // لو تسجيل الدخول مش مطلوب: اليوم من غير حضور مش غياب
   const shiftHours = Math.max(1, (shiftMinutes(user.shift_start, user.shift_end) - unpaidBreak) / 60);
   // أجر اليوم = (الأساسي + الحافز/البدلات) ÷ عدد أيام الشهر (من الإعدادات ← المالية ← احتساب المرتب)
-  const { wageDays, dailyRate, hourlyRate, basicHourly } = userRates(user, month, st, shiftHours);
+  const { wageDays, dailyRate, hourlyRate, basicHourly, penDailyRate, penHourlyRate } = userRates(user, month, st, shiftHours);
   const hmap = holidayMap(pctx, first, last);
   let absentMoney = 0, lateOvMoney = 0, earlyOvMoney = 0, penLate = 0, penEarly = 0;
   let presentDays = 0, absentDays = 0, leaveDays = 0, lateMinutes = 0, earlyMinutes = 0, workDays = 0, lateDays = 0, lateTierTotal = 0, partialDays = 0, partialTotal = 0;
@@ -204,7 +204,7 @@ async function computeMonth(user, month, st, tiers = []) {
         presentDays++;
         if (pen) {
           // مع السياسة: كل حاجة من src/penalty-rules.js (سماحية، شرائح، تكرار، موافقة، غياب بعد آخر نطاق)
-          const ev = presentDay(pen, { st, flags: { late: flagMap.get(d + '|late'), early: flagMap.get(d + '|early') }, late: a.late_minutes, early: a.early_minutes, rates: { dailyRate, hourlyRate }, occ, uid: user.id, ym: month, weight: dayWeight });
+          const ev = presentDay(pen, { st, flags: { late: flagMap.get(d + '|late'), early: flagMap.get(d + '|early') }, late: a.late_minutes, early: a.early_minutes, rates: { dailyRate: penDailyRate, hourlyRate: penHourlyRate }, occ, uid: user.id, ym: month, weight: dayWeight });
           if (ev.lm > 0) lateDays++;
           if (ev.late && ev.late.charged && !ev.late.edited) lateMinutes += ev.lm;
           if (ev.early && ev.early.charged && !ev.early.edited) earlyMinutes += ev.em;
@@ -214,17 +214,17 @@ async function computeMonth(user, month, st, tiers = []) {
           const lm = a.late_minutes, em = a.early_minutes;
           const wl = waived.has(d + '|late'), we = waived.has(d + '|early');
           const ol = lm > 0 ? ovMap.get(d + '|late') : null, oe = em > 0 ? ovMap.get(d + '|early') : null;
-          if (ol) lateOvMoney += ovMoney(ol, dailyRate, hourlyRate); if (oe) earlyOvMoney += ovMoney(oe, dailyRate, hourlyRate);
+          if (ol) lateOvMoney += ovMoney(ol, penDailyRate, penHourlyRate); if (oe) earlyOvMoney += ovMoney(oe, penDailyRate, penHourlyRate);
           lateMinutes += wl || ol ? 0 : lm; earlyMinutes += we || oe ? 0 : em;
-          if (lm > 0) { lateDays++; if (!wl && !ol) lateTierTotal += tierDeduction(tiers, lm, dailyRate); }
+          if (lm > 0) { lateDays++; if (!wl && !ol) lateTierTotal += tierDeduction(tiers, lm, penDailyRate); }
         }
         // انصراف ناقص: يوم فات فيه حضور من غير انصراف
-        if (pen && pen.partial_on && !a.check_out && d < today) { partialDays++; partialTotal += partialAmount(pen, dailyRate); }
+        if (pen && pen.partial_on && !a.check_out && d < today) { partialDays++; partialTotal += partialAmount(pen, penDailyRate); }
       }
       else if (covered.has(d)) { leaveDays++; if (unpaidDaysSet.has(d)) unpaidLeaveCount++; }
       else if (d < today && needPunch) {
         const f = flagMap.get(d + '|absent');
-        const ab = absentDay(pen, st, { f, rates: { dailyRate, hourlyRate }, occ, uid: user.id, ym: month, weight: dayWeight });
+        const ab = absentDay(pen, st, { f, rates: { dailyRate: penDailyRate, hourlyRate: penHourlyRate }, occ, uid: user.id, ym: month, weight: dayWeight });
         if (!(f && !f.applied)) absentDays++; // الغياب المُعفى منه (اتلغى) مش بيتعدّ
         absentMoney += ab.amount;
       }
@@ -233,8 +233,8 @@ async function computeMonth(user, month, st, tiers = []) {
   const lateFactor = parseFloat(st.late_factor || 1);
   // لو فيه شرائح: التأخير بيتخصم حسبها. لو مفيش: بالدقيقة (دقائق التأخير ÷ 60 × أجر الساعة)
   // لو الموظف وردية مربوطة بسياسة جزاءات: السياسة هي اللي بتحكم (شرائحها + تفعيل كل بند). غير كده: الإعدادات العامة زي ما كانت.
-  const lateOnly = pen ? penLate : (tiers.length ? lateTierTotal : (lateMinutes / 60) * hourlyRate * lateFactor);
-  const earlyDeduction = pen ? penEarly : (earlyMinutes / 60) * hourlyRate * lateFactor;
+  const lateOnly = pen ? penLate : (tiers.length ? lateTierTotal : (lateMinutes / 60) * penHourlyRate * lateFactor);
+  const earlyDeduction = pen ? penEarly : (earlyMinutes / 60) * penHourlyRate * lateFactor;
   const lateDeduction = round2(lateOnly + earlyDeduction + partialTotal + lateOvMoney + earlyOvMoney);
   const absenceDeduction = round2(absentMoney);
   const overtimePay = otPayFor(ot, overtimeHours, basicHourly, st);
@@ -270,7 +270,7 @@ async function computeMonth(user, month, st, tiers = []) {
   return {
     user_id: user.id, name: user.name, job_title: user.job_title, department: user.department, month,
     base_salary: user.base_salary, allowances: user.allowances, accrued_days: accruedDays, accrued_basic: accruedBasic, accrued_allowances: accruedAllowances,
-    daily_rate: dailyRate, wage_days: wageDays,
+    daily_rate: dailyRate, pen_daily_rate: penDailyRate, wage_days: wageDays,
     work_days: workDays, present_days: presentDays, absent_days: absentDays, leave_days: leaveDays,
     late_days: lateDays, late_minutes: lateMinutes, early_minutes: earlyMinutes, partial_days: partialDays, overtime_hours: overtimeHours, permission_hours: permissionHours,
     penalty_policy: pen ? pen.name : null, overtime_policy: ot ? ot.name : null, leave_profile: prof ? prof.name : null,

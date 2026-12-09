@@ -15,7 +15,7 @@ const fakeDb = {
 const stub = (rel, exports) => { const f = require.resolve(path.join('..', rel)); require.cache[f] = { id: f, filename: f, loaded: true, exports }; };
 stub('src/db.js', { db: fakeDb, pool: {}, NOW: 'now()' });
 stub('src/middleware.js', { auth: (q, s, n) => n(), need: () => (q, s, n) => n(), wrap: (f) => f });
-stub('src/bootstrap.js', { tzParts: () => ({ date: ST.today, minutes: 12 * 60 }), settings: async () => ({ weekend_days: '5,6', late_factor: '1', absence_factor: '1', overtime_factor: '2', overtime_minute_rate: '0', currency: 'EGP' }) });
+stub('src/bootstrap.js', { tzParts: () => ({ date: ST.today, minutes: 12 * 60 }), settings: async () => ({ weekend_days: '5,6', late_factor: '1', absence_factor: '1', overtime_factor: '2', overtime_minute_rate: '0', currency: 'EGP', penalty_basis: 'total' }) });
 const routes = {}, app = { get: (p, ...h) => (routes[p] = h.at(-1)), post() {}, put() {}, delete() {} };
 require('../routes/attendance-tabs')(app); require('../routes/dashboard')(app);
 const call = async (p, query) => { let out; await routes[p]({ query, user: USER }, { json: (o) => (out = o), status() { return this; } }); return out; };

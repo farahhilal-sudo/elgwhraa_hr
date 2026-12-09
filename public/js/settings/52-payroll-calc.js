@@ -13,6 +13,9 @@ async function payrollCalcPage(box) {
       <label class="f full">بيتحسب أجر اليوم بقسمة إجمالي المرتب (الأساسي + البدلات) على<select name="wage_days_mode"><option value="month" ${mode0 === 'month' ? 'selected' : ''}>عدد أيام الشهر الفعلي (28 / 29 / 30 / 31)</option><option value="fixed" ${mode0 === 'fixed' ? 'selected' : ''}>رقم ثابت لكل الشهور</option></select>
         <span class="muted small" style="font-weight:400">بيتطبق على: استحقاق المرتب، خصم الغياب، خصم التأخير والانصراف المبكر (بالدقيقة أو جزء من اليوم)، والتعويض عن العمل في العطلات.</span></label>
       <label class="f" id="pcfixw" ${mode0 === 'fixed' ? '' : 'hidden'}>عدد الأيام الثابت<input type="number" name="wage_days_fixed" min="1" max="31" step="1" value="${esc(SETV.wage_days_fixed || 30)}"></label>
+      <label class="f full">جزاءات التأخير والانصراف المبكر والغياب بتتحسب على<select name="penalty_basis"><option value="basic" ${SETV.penalty_basis !== 'total' ? 'selected' : ''}>الأساسي بس (مثلاً أساسي 3000 + بدل 1000 ← أجر اليوم 100)</option><option value="total" ${SETV.penalty_basis === 'total' ? 'selected' : ''}>الأساسي + البدلات (أجر اليوم 133.33)</option></select>
+        <span class="muted small" style="font-weight:400">استحقاق المرتب نفسه بيفضل على الأساسي + البدلات، والاختيار ده بيأثر على قيمة الجزاءات بس.</span></label>
+        <label class="f">مقسوم أجر اليوم للجزاءات (على الأساسي) — ثابت 30 زي مواريد<input name="penalty_days_divisor" type="number" min="1" max="31" value="${SETV.penalty_days_divisor || 30}"></label>
       <h4 class="full sec">المكافآت والجزاءات والخصومات</h4>
       <label class="f">قيمة اليوم = المرتب ÷<input type="number" name="adjust_days_divisor" min="1" max="31" step="1" value="${esc(SETV.adjust_days_divisor || 26)}">
         <span class="muted small" style="font-weight:400">بيتطبق لما تكتب مكافأة/جزاء/خصم «بالأيام» (صفحة المكافآت والجزاءات، الطلبات، التطبيق) وعلى جزاء تأخير المهام.</span></label>
@@ -34,7 +37,7 @@ async function payrollCalcPage(box) {
     const c = cur();
     if (!(c.fixed >= 1 && c.fixed <= 31)) throw new Error('عدد الأيام الثابت بين 1 و 31');
     if (!(c.div >= 1 && c.div <= 31)) throw new Error('المقسوم عليه للمكافآت والجزاءات بين 1 و 31');
-    const b = { wage_days_mode: c.mode, wage_days_fixed: String(c.fixed), adjust_days_divisor: String(c.div) };
+    const b = { penalty_basis: f.penalty_basis.value, penalty_days_divisor: String(f.penalty_days_divisor.value || 30), wage_days_mode: c.mode, wage_days_fixed: String(c.fixed), adjust_days_divisor: String(c.div) };
     await api('/settings', 'PUT', b);
     Object.assign(SETV, b);
     toast('تم حفظ إعدادات احتساب المرتب');

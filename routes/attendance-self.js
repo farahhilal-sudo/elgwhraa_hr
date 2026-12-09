@@ -31,8 +31,12 @@ app.post('/api/attendance/punch', auth, wrap(async (req, res) => {
   if (!photoBuf) return res.status(400).json({ error: 'لم يتم التقاط الصورة، حاول مرة أخرى' });
   let score = null;
   if (needFace) {
-    if (!u.face_descriptor) return res.status(403).json({ error: 'سجّل بصمة الوجه أولاً' });
-    if (!validDescriptor(descriptor)) return res.status(400).json({ error: 'لم يتم التقاط الوجه' });
+    if (!validDescriptor(descriptor)) return res.status(400).json({ error: 'لم يتم التقاط الوجه، حاول مرة أخرى' });
+    if (!u.face_descriptor) {
+      // موظف جديد: أول تسجيل من التطبيق بيحفظ بصمة وجهه (بتظهر في الموقع) ويكمّل التسجيل
+      await db.run('UPDATE users SET face_descriptor=? WHERE id=? AND face_descriptor IS NULL', JSON.stringify(descriptor), u.id);
+      u.face_descriptor = JSON.stringify(descriptor);
+    }
     score = faceDistance(descriptor, JSON.parse(u.face_descriptor));
     if (score > parseFloat(st.face_threshold)) return res.status(403).json({ error: 'الوجه غير مطابق، حاول مرة أخرى في إضاءة أفضل' });
   }
@@ -95,7 +99,7 @@ app.post('/api/attendance/punch', auth, wrap(async (req, res) => {
     }
     const early = Math.max(0, endMin - now.minutes);
     if (early > 0) { penBefore = await monthLate(u, st, now.date); penText = `تم تسجيل انصرافك قبل الموعد بـ ${early} دقيقة — تم خصم ${early} دقيقة من المرتب`; }
-    if ((await settings()).live_track_mode !== 'always') await db.run('DELETE FROM live_locations WHERE user_id=?', u.id); // التتبّع بيقف بالانصراف (إلا في وضع «طول اليوم»)
+    if ((await settings()).live_track_mode === 'shift') await db.run('DELETE FROM live_locations WHERE user_id=?', u.id); // التتبّع بيقف بالانصراف (إلا في وضع «طول اليوم»)
     const up = await db.run('UPDATE attendance SET check_out=?,out_lat=?,out_lng=?,out_face=?,early_minutes=?,out_loc=? WHERE id=? AND check_out IS NULL', iso, la, ln, score, early, where, rec.id);
     if (!up.rowCount) return res.status(409).json({ error: 'تم تسجيل الانصراف اليوم بالفعل' });
     await syncAutoOvertime(endMin === toMin(u.shift_end) ? u : { ...u, shift_end: `${Math.floor(endMin / 60) % 24}:${String(endMin % 60).padStart(2, '0')}` }, now.date, now.minutes, st); // الدقايق بعد نهاية الشفت بتتحسب إضافي

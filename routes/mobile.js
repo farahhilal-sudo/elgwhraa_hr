@@ -251,12 +251,12 @@ module.exports = function register(app) {
     if (res.headersSent) return;
     const list = (data && data.rows) || [];
     const dailyCache = {}, [st, tiers] = [await settings(), await require('../src/payroll-engine').getTiers()];
-    const dailyOf = async (month) => (dailyCache[month] = dailyCache[month] || (Number((await monthRow(req.user, month, st, tiers)).daily_rate) || 0));
+    const dailyOf = async (month) => (dailyCache[month] = dailyCache[month] || (Number((await monthRow(req.user, month, st, tiers)).pen_daily_rate) || 0));
     const out = [];
     for (const p of list) {
       const daily = await dailyOf(p.date.slice(0, 7));
       const days = p.unit === 'الأيام' ? Number(p.value) : daily ? Number(p.amount) / daily : 0;
-      out.push({ id: `${p.date}|${p.kind}`, days: r2(days), title: `${kindLabel[p.kind] || p.kind}${p.reason ? ' — ' + p.reason : ''}`, deduct_from: 'fromSalary', date: p.date, applied: !!p.applied });
+      out.push({ id: `${p.date}|${p.kind}`, days: r2(days), value: r2(p.value), unit: p.unit === 'الأيام' ? 'days' : p.unit === 'الساعات' ? 'hours' : p.unit === 'الدقائق' ? 'minutes' : 'fixed', amount: r2(p.amount), title: `${kindLabel[p.kind] || p.kind}${p.reason ? ' — ' + p.reason : ''}`, deduct_from: 'fromSalary', date: p.date, applied: !!p.applied });
     }
     const only = String(req.query.applied) === 'true';
     send(res, out.filter((x) => !only || x.applied).sort((a, b) => (a.date < b.date ? 1 : -1)));

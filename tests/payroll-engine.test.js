@@ -14,7 +14,7 @@ stub('src/db.js', { db: fakeDb, pool: {}, NOW: 'now()' });
 stub('src/bootstrap.js', { tzParts: () => ({ date: ST.today, minutes: 12 * 60 }), settings: async () => ({}) });
 const { computeMonth, getPolicyCtx, invalidatePolicyCtx, policiesFor, scheduleOf } = require('../src/payroll-engine');
 
-const SETTINGS = { weekend_days: '5,6', late_factor: '1', absence_factor: '1', overtime_factor: '2', overtime_minute_rate: '0' };
+const SETTINGS = { weekend_days: '5,6', late_factor: '1', absence_factor: '1', overtime_factor: '2', overtime_minute_rate: '0', penalty_basis: 'total' };
 const USER = { id: 1, name: 'موظف', base_salary: 4000, allowances: 2000, shift_start: '09:00', shift_end: '17:00', hire_date: '2020-01-01', active: 1, is_admin: 0 };
 const POLICY = { id: 1, kind: 'penalty_policy', name: 'سياسة', active: 1, data: JSON.stringify({ grace: 10, early_grace: 0, late_on: true, early_on: false, partial_on: false, absence_factor: 1, early_factor: 1, late_method: 'minutes', partial_kind: 'day_fraction', partial_value: 0, tiers: [{ from: 11, to: 30, kind: 'minutes', value: 2 }, { from: 31, to: null, kind: 'minutes', value: 3 }] }) };
 const SCHED = (id, penalty_id, extra = {}) => ({ id, kind: 'schedule', name: 'موعد ' + id, active: 1, data: JSON.stringify({ start: '09:00', end: '17:00', penalty_id, ...extra }) });
@@ -100,4 +100,15 @@ test('ربط الموظف بموعد العمل بالـ id: موعدين بنف
   assert.equal(policiesFor({ ...USER, schedule_id: 11 }, pctx).pen.id, 2);     // مربوط بالموعد التاني
   assert.equal(scheduleOf({ ...USER, schedule_id: 11 }, pctx).id, 11);
   assert.equal(scheduleOf({ ...USER, schedule_id: 999 }, pctx).id, 10);        // موعد محذوف: يرجع للمطابقة
+});
+
+test('الجزاءات على الأساسي بس (الافتراضي): غياب يوم = الأساسي ÷ 30، والمرتب الكامل لسه الأساسي + البدلات', async () => {
+  const skip = '2026-12-09';
+  reset({ today: '2027-01-10', att: workdays('2026-12', [skip]) });
+  const { penalty_basis, ...S } = SETTINGS; // من غير إعداد = الأساسي
+  const r = await computeMonth(USER, '2026-12', S, []);
+  assert.equal(r.gross, 6000); assert.equal(r.absent_days, 1);
+  assert.equal(r.absence_deduction, Math.round((4000 / 30) * 100) / 100); // الأساسي 4000 ÷ 30 (ثابت)
+  const t = await computeMonth(USER, '2026-12', SETTINGS, []); // penalty_basis = total
+  assert.equal(t.absence_deduction, Math.round((6000 / 31) * 100) / 100);
 });

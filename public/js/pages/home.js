@@ -50,7 +50,7 @@ PAGES.home = async (view) => {
       status = r.late_minutes > 0 ? `<div class="pstat warn">متأخر ${r.late_minutes} دقيقة</div>` : '<div class="pstat ok">في الموعد</div>';
       body = `<div class="recbox">${row('in', r.check_in, r.in_loc)}${r.check_out ? row('out', r.check_out, r.out_loc) : ''}</div>
         ${r.early_minutes ? `<p class="small neg" style="text-align:center">انصراف مبكر ${r.early_minutes} دقيقة</p>` : ''}`;
-      if (isToday && !r.check_out) action = '<button class="pbtn out" id="go">تسجيل الانصراف <span>⇤</span></button>';
+      if (isToday && !r.check_out) action = '<p class="small" style="background:var(--warn-l);color:var(--warn);padding:10px;border-radius:10px;margin:14px 0 10px;text-align:center">تسجيل الحضور والانصراف من تطبيق الجوهرة على موبايلك بس (بصمة الوجه + الموقع).</p>';
       else if (isToday) action = '<p class="pos" style="text-align:center;font-weight:700;margin:12px 0 0">✔ تم تسجيل حضورك وانصرافك اليوم</p>';
     } else if (weekend.includes(dow)) status = '<div class="pstat">عطلة أسبوعية</div>';
     else if (sel > today) status = '<div class="pstat">لم يحن موعد هذا اليوم بعد</div>';
@@ -59,7 +59,7 @@ PAGES.home = async (view) => {
       status = `<div class="muted" style="text-align:center">موعد تسجيل الحضور - ${fmt12(u.shift_start)} - ${fmt12(endGrace)}</div>`;
       action = !u.face_enrolled && !u.face_exempt
         ? `<p class="small" style="background:var(--warn-l);color:var(--warn);padding:10px;border-radius:10px;margin:14px 0 10px">لازم تسجّل بصمة وجهك مرة واحدة قبل أول تسجيل حضور.</p><button class="pbtn" id="enroll">تسجيل بصمة الوجه</button>`
-        : '<button class="pbtn" id="go">تسجيل الحضور <span>⇥</span></button>';
+        : '<p class="small" style="background:var(--warn-l);color:var(--warn);padding:10px;border-radius:10px;margin:14px 0 10px;text-align:center">تسجيل الحضور والانصراف من تطبيق الجوهرة على موبايلك بس (بصمة الوجه + الموقع).</p>';
     }
     $('#pc').innerHTML = `<div class="shift">(${esc(fmt12(u.shift_start))} - ${esc(fmt12(u.shift_end))})</div>${status}${body}${action}
       ${isToday && !(r && r.check_out) ? `<p class="muted small" style="text-align:center;margin:12px 0 0">${u.face_exempt ? 'التسجيل' : 'التسجيل بالوجه'} ${S.me.settings.needs_geo ? 'والموقع (' + esc(S.me.settings.locations.join('، ')) + ')' : ''}</p>` : ''}`;

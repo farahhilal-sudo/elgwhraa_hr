@@ -37,7 +37,8 @@ const penHandler = wrap(async (req, res) => {
     const { pen } = policiesFor(u, pctx), prof = profileOf(u, pctx), ub = prof && prof.break_paid === false ? Math.max(0, Number(prof.break_min) || 0) : 0;
     // (shiftMinutes بتدعم الوردية الليلية؛ قبل كده الوردية اللي بتعدّي منتصف الليل كانت بتطلع ساعة واحدة فأجر الساعة بيتضخّم)
     const shiftHours = Math.max(1, (shiftMinutes(u.shift_start, u.shift_end) - ub) / 60);
-    return { u, pen, ratesAt: (m) => userRates(u, m, st, shiftHours) };
+    // الجزاءات بتتحسب على أجر اليوم/الساعة بتاع الجزاءات (الأساسي بس افتراضياً — إعداد penalty_basis)
+    return { u, pen, ratesAt: (m) => { const r = userRates(u, m, st, shiftHours); return { ...r, dailyRate: r.penDailyRate, hourlyRate: r.penHourlyRate }; } };
   });
   for (const d of eachDay(evalFrom, to < today ? to : today)) {
     if (isWeekendDay(st, d) || hmap.has(d)) continue;
