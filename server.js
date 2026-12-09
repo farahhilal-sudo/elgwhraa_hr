@@ -25,6 +25,15 @@ app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
   next();
 });
+// CORS لمسار التطبيق (/api/mobile) — عشان نسخة الويب من تطبيق فلاتر (من دومين تاني) تقدر تكلّم السيرفر. التوكن في الهيدر مش كوكيز فالأمر آمن
+app.use('/api/mobile', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept, x-app-mode');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Max-Age', '86400');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
 app.use(express.json({ limit: '200kb' }));
 // ملفات الواجهة (index.html و manifest و كل ملفات public/js و public/css) بتتضغط مرة واحدة عند التشغيل (Brotli/Gzip) وبتتبعت بـ ETag: التحميل أسرع بكتير
 const STATIC_MIME = { '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.json': 'application/json; charset=utf-8' };
