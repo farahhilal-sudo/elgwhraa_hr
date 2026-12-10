@@ -5,9 +5,7 @@
 const { eachDay, isDate, isMonth, monthRange, toMin } = require('../lib/utils');
 const { db } = require('../src/db');
 const { settings, tzParts } = require('../src/bootstrap');
-const { auth, need, wrap } = require('../src/middleware');
-const { can } = require('../src/helpers');
-const { loanState } = require('../src/loans');
+const { auth, wrap } = require('../src/middleware');
 const { ALL_TYPES, LEAVE_TYPES } = require('../src/constants');
 const { getPolicyCtx, graceOf, holidayMap, profileOf, scheduleOf } = require('../src/payroll-engine');
 const { parseCfg } = require('../src/shared');
@@ -105,11 +103,19 @@ module.exports = function register(app) {
   }));
   app.post(BASE + '/auth/logout', (req, res) => send(res, { ok: true }));
 
+  /* ---------------- المدير / المالك: لوحة الشركة والطلبات الواردة (نفس صلاحيات الويب) ---------------- */
+  get('/admin/dashboard', auth, via('/api/dashboard'));
+  get('/admin/requests', auth, via('/api/requests'));
+  app.post(BASE + '/admin/requests/:id/decide', auth, (req, res, next) => {
+    const id = parseInt(req.params.id, 10);
+    if (!id) return res.status(400).json({ error: 'رقم الطلب غير صحيح' });
+    via('/api/requests/' + id + '/decide')(req, res, next);
+  });
+
   /* ---------------- الحساب ---------------- */
   get('/me', auth, wrap(async (req, res) => {
     const u = req.user;
-    // is_admin = المالك/المدير: التطبيق بيفتحله واجهة الإدارة (من غير تاب الجدول لأنه مابيسجلش بصمة)
-    send(res, { id: u.id, name: u.name, job_title: u.job_title || '', department: u.department || '', username: u.username, email: u.email || '', phone: u.phone || '', must_change: !!u.must_change, avatar_url: `/api/users/${u.id}/avatar`, is_admin: !!u.is_admin, can_approve: !!can(u, 'requests.approve') });
+    send(res, { id: u.id, name: u.name, job_title: u.job_title || '', department: u.department || '', username: u.username, is_admin: !!u.is_admin, email: u.email || '', phone: u.phone || '', must_change: !!u.must_change, avatar_url: `/api/users/${u.id}/avatar` });
   }));
   get('/me/details', auth, wrap(async (req, res) => {
     const u = req.user; let ids = []; try { ids = JSON.parse(u.location_ids || '[]'); } catch { /* تجاهل */ }
@@ -325,65 +331,6 @@ module.exports = function register(app) {
   }));
   get('/employees', auth, wrap(async (req, res) => {
     send(res, (await db.all('SELECT id,name FROM users WHERE active=1 AND is_admin=0 AND pending=0 ORDER BY name')).map((u) => ({ id: u.id, name: u.name })));
-  }));
-
-  /* ---------------- القروض (قروضي + طلب قرض) ---------------- */
-  // الموظف: طلبات القروض (قيد الانتظار/مرفوضة) + القروض الموافق عليها بأقساطها
-  get('/loans', auth, wrap(async (req, res) => {
-    const today = tzParts().date;
-    const [reqs, loans] = await Promise.all([
-      db.all("SELECT * FROM requests WHERE user_id=? AND type='loan' AND status<>'approved' ORDER BY id DESC LIMIT 100", req.user.id),
-      db.all('SELECT * FROM loans WHERE user_id=? ORDER BY id DESC', req.user.id)]);
-    const metaOf = (r) => { try { return JSON.parse(r.meta || '{}'); } catch { return {}; } };
-    const out = [
-      ...reqs.map((r) => ({ id: `r${r.id}`, kind: 'request', title: r.reason || 'طلب قرض', amount: Number(r.amount) || 0, status: statusOf(r.status), date: r.from_date,
-        installments: Math.max(1, parseInt(metaOf(r).installments, 10) || 1), paid: 0, remaining: Number(r.amount) || 0, schedule: [] })),
-      ...loans.map((l) => { const st = loanState(l, today); return { id: `l${l.id}`, kind: 'loan', title: l.name || 'سلفة', amount: Number(l.amount) || 0, status: st.state, date: l.disbursed_on,
-        installments: Number(l.installments) || 1, paid: st.paid, remaining: st.remaining, schedule: st.schedule.map((x) => ({ n: x.n, due: x.due, amount: x.amount, collected: !!x.collected })) }; }),
-    ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-    send(res, out);
-  }));
-  // طلب قرض: بيتسجل كطلب من نوع loan (نفس طلبات الموقع) فبيظهر عند المدير في «الطلبات الواردة ← قرض» وفي التطبيق
-  app.post(BASE + '/loans', auth, via('/api/requests', {
-    body: (b) => {
-      const amount = Number(b.amount), inst = Math.round(Number(b.installments) || 1), today = tzParts().date;
-      if (!(amount > 0)) throw fail(400, 'اكتب مبلغ القرض');
-      if (!(inst >= 1 && inst <= 60)) throw fail(400, 'عدد الأقساط من 1 إلى 60');
-      return { type: 'loan', from_date: today, to_date: today, amount, reason: String(b.reason || b.comment || '').slice(0, 480), meta: { installments: inst } };
-    },
-    out: (p) => ({ id: p.id }),
-  }));
-
-  /* ---------------- واجهة المالك / المدير ---------------- */
-  // أرقام اليوم (نفس لوحة المعلومات في الموقع)
-  get('/admin/dashboard', auth, via('/api/dashboard', {
-    out: (d) => ({ employees: d.total, on_time: d.present, late: d.late, day_off: d.off, no_punch: d.not_yet, on_leave: d.leave, absent: d.absent, pending_requests: d.pending_requests }),
-  }));
-  // الطلبات الواردة (كل الأنواع بما فيها القروض). ?status=pending|approved|rejected
-  get('/admin/requests', auth, via('/api/requests', {
-    out: (rows) => rows.map((r) => {
-      let meta = {}; try { meta = JSON.parse(r.meta || '{}'); } catch { /* تجاهل */ }
-      const t0 = new Date(String(r.created_at).replace(' ', 'T') + (/[zZ]|[+-]\d{2}:?\d{2}$/.test(String(r.created_at)) ? '' : 'Z')), sec = Math.max(0, Math.floor((Date.now() - t0.getTime()) / 1000));
-      return { id: String(r.id), employee_name: r.user_name || '', job_title: r.job_title || '', type: r.type, title: ALL_TYPES[r.type] || r.type, status: statusOf(r.status), date: r.from_date,
-        amount: Number(r.amount) || 0, hours: Number(r.hours) || 0, reason: r.reason || '', installments: parseInt(meta.installments, 10) || null,
-        waiting: r.status === 'pending' && Number.isFinite(sec) ? `${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}` : '' };
-    }),
-  }));
-  // قبول/رفض طلب. القرض بيتقبل بأقساط شهرية متساوية بعدد الأقساط اللي طلبها الموظف (والتخصيص الكامل من الموقع)
-  const decideVia = (decision) => (req, res, next) => via(`/api/requests/${encodeURIComponent(req.params.id)}/decide`, { body: (b) => ({ decision, note: String(b.note || '') }), out: () => ({ ok: true }) })(req, res, next);
-  app.post(BASE + '/admin/requests/:id/approve', auth, decideVia('approved'));
-  app.post(BASE + '/admin/requests/:id/reject', auth, decideVia('rejected'));
-  // كل الموظفين مع وردية وحضور/انصراف يوم معيّن. ?date=YYYY-MM-DD
-  get('/admin/employees', auth, need('employees.view'), wrap(async (req, res) => {
-    const date = isDate(d10(req.query.date)) ? d10(req.query.date) : tzParts().date;
-    const [users, att, pctx] = await Promise.all([db.all('SELECT * FROM users WHERE active=1 AND is_admin=0 AND pending=0 ORDER BY name'),
-      db.all('SELECT user_id,check_in,check_out,in_loc,out_loc FROM attendance WHERE date=?', date), getPolicyCtx()]);
-    const byUser = Object.fromEntries(att.map((a) => [a.user_id, a]));
-    send(res, users.map((u) => {
-      const a = byUser[u.id], sch = scheduleOf(u, pctx), range = u.shift_start && u.shift_end ? `${u.shift_start} - ${u.shift_end}` : '';
-      return { id: String(u.id), name: u.name, job_title: u.job_title || '', department: u.department || '', shift: [sch && sch.name, range].filter(Boolean).join(' '),
-        check_in: a && a.check_in ? instantIso(a.check_in) : null, check_out: a && a.check_out ? instantIso(a.check_out) : null, place: a ? (a.out_loc || a.in_loc || '') : '' };
-    }));
   }));
 
   // أي مسار تاني تحت /mobile/v1 غير معروف
