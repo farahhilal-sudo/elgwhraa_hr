@@ -6,6 +6,7 @@ const { eachDay, isDate, isMonth, monthRange, toMin } = require('../lib/utils');
 const { db } = require('../src/db');
 const { settings, tzParts } = require('../src/bootstrap');
 const { auth, wrap } = require('../src/middleware');
+const { can } = require('../src/helpers');
 const { ALL_TYPES, LEAVE_TYPES } = require('../src/constants');
 const { getPolicyCtx, graceOf, holidayMap, profileOf, scheduleOf } = require('../src/payroll-engine');
 const { parseCfg } = require('../src/shared');
@@ -115,7 +116,7 @@ module.exports = function register(app) {
   /* ---------------- الحساب ---------------- */
   get('/me', auth, wrap(async (req, res) => {
     const u = req.user;
-    send(res, { id: u.id, name: u.name, job_title: u.job_title || '', department: u.department || '', username: u.username, is_admin: !!u.is_admin, email: u.email || '', phone: u.phone || '', must_change: !!u.must_change, avatar_url: `/api/users/${u.id}/avatar` });
+    send(res, { id: u.id, name: u.name, job_title: u.job_title || '', department: u.department || '', username: u.username, is_admin: !!u.is_admin || !!can(u, 'dashboard.view'), email: u.email || '', phone: u.phone || '', must_change: !!u.must_change, avatar_url: `/api/users/${u.id}/avatar` });
   }));
   get('/me/details', auth, wrap(async (req, res) => {
     const u = req.user; let ids = []; try { ids = JSON.parse(u.location_ids || '[]'); } catch { /* تجاهل */ }
