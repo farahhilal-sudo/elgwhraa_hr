@@ -6,7 +6,7 @@ const { eachDay, isDate, isMonth, monthRange, toMin } = require('../lib/utils');
 const { db } = require('../src/db');
 const { settings, tzParts } = require('../src/bootstrap');
 const { auth, wrap } = require('../src/middleware');
-const { can } = require('../src/helpers');
+const { can, toId } = require('../src/helpers');
 const { ALL_TYPES, LEAVE_TYPES } = require('../src/constants');
 const { getPolicyCtx, graceOf, holidayMap, profileOf, scheduleOf } = require('../src/payroll-engine');
 const { parseCfg } = require('../src/shared');
@@ -61,6 +61,19 @@ module.exports = function register(app) {
     res.on('finish', () => console.log(`[mobile] ${req.method} ${url} ${res.statusCode} ${Date.now() - t0}ms`));
     next();
   });
+  // للمدير/المالك: ?user_id=X بيخلّي نفس مسارات الموظف (الجدول/السجل/الإحصائيات/الطلبات) ترجع بيانات الموظف ده
+  const authAs = (req, res, next) => auth(req, res, async () => {
+    try {
+      const id = toId(req.query.user_id);
+      if (id && id !== req.user.id) {
+        if (!(req.user.is_admin || can(req.user, 'dashboard.view'))) return res.status(403).json({ error: 'ليس لديك صلاحية' });
+        const t = await db.get('SELECT * FROM users WHERE id=?', id);
+        if (!t) return res.status(404).json({ error: 'الموظف غير موجود' });
+        req.user = t;
+      }
+      next();
+    } catch (e) { console.error(e); res.status(500).json({ error: 'خطأ في الخادم' }); }
+  });
   const fail = (status, message) => Object.assign(new Error(message), { status });
   const get = (path, ...h) => app.get(BASE + path, ...h);
   const send = (res, data) => res.json({ data });
@@ -113,6 +126,33 @@ module.exports = function register(app) {
     via('/api/requests/' + id + '/decide')(req, res, next);
   });
 
+  // قائمة الموظفين ليوم معين (للمالك/المدير): حالة الحضور + أماكن/صور الدخول والانصراف
+  get('/admin/employees', auth, wrap(async (req, res) => {
+    if (!(req.user.is_admin || can(req.user, 'dashboard.view'))) return res.status(403).json({ error: 'ليس لديك صلاحية' });
+    const date = isDate(d10(req.query.date)) ? d10(req.query.date) : tzParts().date;
+    const [users, att, pctx] = await Promise.all([
+      db.all('SELECT * FROM users WHERE active=1 AND pending=0 AND is_admin=0 ORDER BY name'),
+      db.all('SELECT * FROM attendance WHERE date=?', date), getPolicyCtx()]);
+    const byUser = Object.fromEntries(att.map((a) => [a.user_id, a]));
+    const photos = att.length ? await db.all('SELECT attendance_id,kind FROM attendance_photos WHERE attendance_id = ANY(?::int[])', att.map((a) => a.id)) : [];
+    const hasPhoto = new Set(photos.map((p) => `${p.attendance_id}|${p.kind}`));
+    const rec = (a, kind, iso, loc, lat, lng) => (iso ? { time: instantIso(iso), place: loc || '', lat: lat == null ? null : Number(lat), lng: lng == null ? null : Number(lng), photo_url: hasPhoto.has(`${a.id}|${kind}`) ? `/api/attendance/${a.id}/photo/${kind}` : null } : null);
+    send(res, users.map((u) => {
+      const a = byUser[u.id], sch = scheduleOf(u, pctx);
+      return {
+        id: u.id, name: u.name, job_title: u.job_title || '', department: u.department || '', avatar_url: `/api/users/${u.id}/avatar`,
+        shift_name: (sch && sch.name) || '', shift_start: u.shift_start || '', shift_end: u.shift_end || '',
+        sign_in: a ? rec(a, 'in', a.check_in, a.in_loc, a.in_lat, a.in_lng) : null,
+        sign_out: a ? rec(a, 'out', a.check_out, a.out_loc, a.out_lat, a.out_lng) : null,
+        late_minutes: a ? Number(a.late_minutes) || 0 : 0,
+      };
+    }));
+  }));
+
+  // تعديل حضور موظف / تسجيل انصراف نيابةً عنه (محتاجين attendance.edit — نفس الويب)
+  app.post(BASE + '/admin/attendance', auth, via('/api/attendance'));
+  app.post(BASE + '/admin/attendance/checkout', auth, via('/api/attendance/checkout'));
+
   /* ---------------- الحساب ---------------- */
   get('/me', auth, wrap(async (req, res) => {
     const u = req.user;
@@ -129,7 +169,7 @@ module.exports = function register(app) {
   app.get(BASE + '/me/tracking', auth, via('/api/me/tracking'));
 
   /* ---------------- الجدول وتسجيل الحضور ---------------- */
-  get('/schedule', auth, wrap(async (req, res) => {
+  get('/schedule', authAs, wrap(async (req, res) => {
     const today = tzParts().date, from = isDate(d10(req.query.from)) ? d10(req.query.from) : today, u = req.user;
     let to = isDate(d10(req.query.to)) ? d10(req.query.to) : from;
     if (to < from) to = from;
@@ -162,7 +202,7 @@ module.exports = function register(app) {
   app.post(BASE + '/attendance/punch', auth, via('/api/attendance/punch', { appMode: true }));
 
   /* ---------------- سجل الحضور ---------------- */
-  get('/schedule/history', auth, wrap(async (req, res) => {
+  get('/schedule/history', authAs, wrap(async (req, res) => {
     const y = Number(req.query.year), m = Number(req.query.month);
     const month = y > 2000 && m >= 1 && m <= 12 ? `${y}-${pad(m)}` : tzParts().date.slice(0, 7);
     const [first, last] = monthRange(month), today = tzParts().date, u = req.user;
@@ -202,7 +242,7 @@ module.exports = function register(app) {
   }));
 
   /* ---------------- لوحة المعلومات ---------------- */
-  get('/dashboard', auth, wrap(async (req, res) => {
+  get('/dashboard', authAs, wrap(async (req, res) => {
     const y = Number(req.query.year), m = Number(req.query.month), u = req.user;
     const month = y > 2000 && m >= 1 && m <= 12 ? `${y}-${pad(m)}` : tzParts().date.slice(0, 7), year = month.slice(0, 4);
     const [first, last] = monthRange(month), pctx = await getPolicyCtx(), prof = profileOf(u, pctx);
@@ -223,7 +263,7 @@ module.exports = function register(app) {
   }));
 
   /* ---------------- الطلبات ---------------- */
-  get('/requests', auth, wrap(async (req, res) => {
+  get('/requests', authAs, wrap(async (req, res) => {
     const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : null;
     const rows = await db.all(`SELECT * FROM requests WHERE user_id=? AND type NOT IN ('expense','loan') ${status ? 'AND status=?' : ''} ORDER BY id DESC LIMIT 200`, ...(status ? [req.user.id, status] : [req.user.id]));
     send(res, rows.map((r) => ({ id: r.id, title: ALL_TYPES[r.type] || r.type, status: statusOf(r.status), date: r.from_date })));
