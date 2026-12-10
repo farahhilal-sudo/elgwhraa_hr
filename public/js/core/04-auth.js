@@ -4,6 +4,7 @@
 /* ====== الدخول والإطار العام ====== */
 function logout(silent) {
   localStorage.removeItem('tk'); S.token = null; S.me = null;
+  try { if (window.GwApp) window.GwApp.postMessage('logout'); } catch { /* مش جوه التطبيق */ }
   if (!silent) toast('تم تسجيل الخروج');
   renderLogin();
 }
