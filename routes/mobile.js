@@ -215,7 +215,7 @@ module.exports = function register(app) {
   /* ---------------- الحساب ---------------- */
   get('/me', auth, wrap(async (req, res) => {
     const u = req.user;
-    send(res, { id: u.id, name: u.name, job_title: u.job_title || '', department: u.department || '', username: u.username, is_admin: !!u.is_admin || !!can(u, 'dashboard.view'), email: u.email || '', phone: u.phone || '', must_change: !!u.must_change, avatar_url: `/api/users/${u.id}/avatar` });
+    send(res, { id: u.id, name: u.name, job_title: u.job_title || '', department: u.department || '', username: u.username, is_admin: !!u.is_admin, permissions: (() => { try { const a = JSON.parse(u.permissions || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } })(), email: u.email || '', phone: u.phone || '', must_change: !!u.must_change, avatar_url: `/api/users/${u.id}/avatar` });
   }));
   get('/me/details', auth, wrap(async (req, res) => {
     const u = req.user; let ids = []; try { ids = JSON.parse(u.location_ids || '[]'); } catch { /* تجاهل */ }
