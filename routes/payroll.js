@@ -14,12 +14,18 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 /* ----- المرتبات والخصومات ----- */
 // كشف الشهر: لو اتصرف (اتقفل) بنرجّع النسخة المحفوظة وقت الصرف، غير كده بنحسبه لحظياً يوم بيوم
+async function officeOf(user) {
+  let ids = []; try { ids = JSON.parse(user.location_ids || '[]'); } catch { /* تجاهل */ }
+  if (!ids.length) return '';
+  const locs = await db.all('SELECT id,name FROM work_locations');
+  return ids.map((i) => (locs.find((l) => l.id === i) || {}).name).filter(Boolean).join('، ');
+}
 async function monthRow(user, month, st, tiers) {
   const p = await db.get('SELECT * FROM payslips WHERE user_id=? AND month=?', user.id, month);
-  if (p) return { ...JSON.parse(p.data), paid: true, paid_at: p.paid_at };
+  if (p) return { ...JSON.parse(p.data), paid: true, paid_at: p.paid_at, office: await officeOf(user) };
   const lk = await db.get('SELECT * FROM payroll_locks WHERE user_id=? AND month=?', user.id, month);
-  if (lk) return { ...JSON.parse(lk.data), paid: false, paid_at: null, locked: true };
-  return { ...(await computeMonth(user, month, st, tiers)), paid: false, paid_at: null, locked: false };
+  if (lk) return { ...JSON.parse(lk.data), paid: false, paid_at: null, locked: true, office: await officeOf(user) };
+  return { ...(await computeMonth(user, month, st, tiers)), paid: false, paid_at: null, locked: false, office: await officeOf(user) };
 }
 const monthEnded = (m) => monthRange(m)[1] < tzParts().date;
 
