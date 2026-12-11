@@ -163,6 +163,18 @@ CREATE TABLE IF NOT EXISTS loans (
   created_by INTEGER, created_by_name TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (${NOW})
 );
+CREATE TABLE IF NOT EXISTS petty_expenses (
+  id SERIAL PRIMARY KEY,
+  location_id INTEGER, location_name TEXT DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  amount DOUBLE PRECISION NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'EGP',
+  incurred_on TEXT NOT NULL,
+  notes TEXT DEFAULT '',
+  on_behalf_user INTEGER, on_behalf_name TEXT DEFAULT '',
+  created_by INTEGER, created_by_name TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+);
 CREATE TABLE IF NOT EXISTS penalty_flags (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

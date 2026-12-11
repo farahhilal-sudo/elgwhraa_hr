@@ -126,6 +126,55 @@ module.exports = function register(app) {
     via('/api/requests/' + id + '/decide')(req, res, next);
   });
 
+  // جزاءات كل الموظفين (للأدمن) + تطبيق/إلغاء جزاء — نفس مسارات الويب وصلاحياتها
+  get('/admin/penalties', auth, via('/api/att/penalties'));
+  app.post(BASE + '/admin/penalties/flag', auth, via('/api/att/penalties/flag'));
+  // تقديم طلب (مكافأة/خصم/قرض…) نيابةً عن موظف — نفس تحققات الويب
+  app.post(BASE + '/admin/requests', auth, via('/api/requests'));
+
+  // اختيارات شاشات الأدمن: الموظفون (بقسمهم ومكاتبهم) + الأقسام + المكاتب + فئات المصروفات
+  const isMgr = (u) => !!(u.is_admin || can(u, 'dashboard.view') || can(u, 'requests.view_all'));
+  const EXPENSE_CATS = ['مستلزمات مكتبية', 'ضيافة', 'مواصلات وانتقالات', 'صيانة', 'اتصالات وإنترنت', 'نظافة', 'أخرى'];
+  get('/admin/meta', auth, wrap(async (req, res) => {
+    if (!isMgr(req.user)) return res.status(403).json({ error: 'ليس لديك صلاحية' });
+    const [users, locs] = await Promise.all([
+      db.all('SELECT id,name,job_title,department,location_ids FROM users WHERE active=1 AND pending=0 AND is_admin=0 ORDER BY name'),
+      db.all('SELECT id,name FROM work_locations WHERE active=1 ORDER BY id')]);
+    const { parseIds } = require('../src/helpers');
+    send(res, {
+      employees: users.map((u) => ({ id: u.id, name: u.name, job_title: u.job_title || '', department: u.department || '', office_ids: parseIds(u.location_ids) })),
+      departments: [...new Set(users.map((u) => u.department).filter(Boolean))].sort(),
+      offices: locs.map((l) => ({ id: l.id, name: l.name })),
+      expense_categories: EXPENSE_CATS,
+    });
+  }));
+
+  /* ---------------- المصروفات النثرية (الأدمن) ---------------- */
+  const canExpenses = (u) => !!(u.is_admin || can(u, 'payroll.manage') || can(u, 'payroll.view'));
+  get('/admin/expenses', auth, wrap(async (req, res) => {
+    if (!canExpenses(req.user)) return res.status(403).json({ error: 'ليس لديك صلاحية' });
+    const w = [], args = [];
+    if (isDate(d10(req.query.from))) { w.push('incurred_on>=?'); args.push(d10(req.query.from)); }
+    if (isDate(d10(req.query.to))) { w.push('incurred_on<=?'); args.push(d10(req.query.to)); }
+    if (toId(req.query.location_id)) { w.push('location_id=?'); args.push(toId(req.query.location_id)); }
+    if (req.query.category) { w.push('category=?'); args.push(String(req.query.category).slice(0, 80)); }
+    const rows = await db.all(`SELECT * FROM petty_expenses ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY incurred_on DESC, id DESC LIMIT 500`, ...args);
+    send(res, rows.map((r) => ({ id: r.id, office: r.location_name || '', category: r.category, amount: Number(r.amount) || 0, currency: r.currency, date: r.incurred_on, notes: r.notes || '', on_behalf: r.on_behalf_name || '', created_by: r.created_by_name || '' })));
+  }));
+  app.post(BASE + '/admin/expenses', auth, wrap(async (req, res) => {
+    if (!canExpenses(req.user)) return res.status(403).json({ error: 'ليس لديك صلاحية' });
+    const b = req.body || {}, amount = Number(b.amount), date = d10(b.date);
+    if (!(amount > 0) || amount > 100000000) return res.status(400).json({ error: 'اكتب المبلغ' });
+    if (!isDate(date)) return res.status(400).json({ error: 'اختار تاريخ صحيح' });
+    const category = String(b.category || '').trim().slice(0, 80);
+    if (!category) return res.status(400).json({ error: 'اختار الفئة' });
+    const loc = toId(b.location_id) && await db.get('SELECT id,name FROM work_locations WHERE id=?', toId(b.location_id));
+    const behalf = toId(b.on_behalf_user) && await db.get('SELECT id,name FROM users WHERE id=? AND is_admin=0', toId(b.on_behalf_user));
+    const id = await db.insert('INSERT INTO petty_expenses(location_id,location_name,category,amount,currency,incurred_on,notes,on_behalf_user,on_behalf_name,created_by,created_by_name) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      loc ? loc.id : null, loc ? loc.name : '', category, amount, String(b.currency || 'EGP').slice(0, 8).toUpperCase(), date, String(b.notes || '').slice(0, 500), behalf ? behalf.id : null, behalf ? behalf.name : '', req.user.id, req.user.name);
+    send(res, { id });
+  }));
+
   // قائمة الموظفين ليوم معين (للمالك/المدير): حالة الحضور + أماكن/صور الدخول والانصراف
   get('/admin/employees', auth, wrap(async (req, res) => {
     if (!(req.user.is_admin || can(req.user, 'dashboard.view'))) return res.status(403).json({ error: 'ليس لديك صلاحية' });

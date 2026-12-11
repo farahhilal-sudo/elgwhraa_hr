@@ -86,7 +86,7 @@ PAGES.payroll = async (view) => {
     view.querySelectorAll('[data-unlock]').forEach((b) => (b.onclick = () => run(b, async () => { await api('/payroll/unlock', 'POST', { user_id: b.dataset.unlock, month: data.month }); toast('تم فتح القفل'); load(); })));
     sync();
     $('#lockall').onclick = () => { const ids = selRows().filter((r) => !r.paid && !r.locked).map((r) => r.user_id); if (ids.length && confirm(`قفل مرتبات ${ids.length} موظف لشهر ${data.month}؟ (هتتجمّد الأرقام ومش هينفع تضيف بنود)`)) run($('#lockall'), async () => { const x = await api('/payroll/lock', 'POST', { user_ids: ids, month: data.month }); toast(`تم قفل ${x.locked} مرتب`); load(); }); };
-    $('#expi').onclick = () => { const sr = selRows(); csv(`payroll-items-${data.month}.csv`, [['الموظف', 'الشهر', 'الأساسي', 'البدلات', 'العلاوات', 'الوقت الإضافي', 'غير ذلك', 'خصم التأخير', 'خصم الغياب', 'الجزاءات اليدوية', 'اجتماعي', 'طبي', 'الضرائب', 'أخرى', 'أقساط القروض', 'الصافي'], ...sr.map((r) => [r.name, data.month, r.accrued_basic, r.accrued_allowances, r.bonuses, r.overtime_pay, r.compensation_pay || 0, r.late_deduction || 0, r.absence_deduction || 0, r.penalties || 0, mk(r, 'social'), mk(r, 'medical'), mk(r, 'tax'), mk(r, 'other'), r.loan_deduction || 0, r.net])]); };
+    $('#expi').onclick = () => { const sr = selRows(); printSlips(sr.map((r) => ({ ...r, month: data.month })), `مفردات المرتب - ${data.month}`); };
     view.querySelectorAll('[data-inf]').forEach((b) => (b.onclick = () => {
       const [k, id] = b.dataset.inf.split(':'), r = data.rows.find((x) => String(x.user_id) === id);
       if (k === 'pen') return penModal(r, data.month, load);
