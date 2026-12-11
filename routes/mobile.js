@@ -134,6 +134,12 @@ module.exports = function register(app) {
       db.all('SELECT * FROM users WHERE active=1 AND pending=0 AND is_admin=0 ORDER BY name'),
       db.all('SELECT * FROM attendance WHERE date=?', date), getPolicyCtx()]);
     const byUser = Object.fromEntries(att.map((a) => [a.user_id, a]));
+    const [st0, leaveReqs, locs] = await Promise.all([settings(),
+      db.all("SELECT user_id,type,from_date,to_date FROM requests WHERE status='approved' AND to_date>=? AND from_date<=?", date, date),
+      db.all('SELECT id,name FROM work_locations WHERE active=1 ORDER BY id')]);
+    const today0 = tzParts().date, dow0 = new Date(date + 'T00:00:00Z').getUTCDay();
+    const isOff0 = String(st0.weekend_days || '').split(',').filter(Boolean).map(Number).includes(dow0) || holidayMap(pctx, date, date).has(date);
+    const onLeave = new Set(leaveReqs.filter((r) => LEAVE_TYPES.includes(r.type)).map((r) => r.user_id));
     const photos = att.length ? await db.all('SELECT attendance_id,kind FROM attendance_photos WHERE attendance_id = ANY(?::int[])', att.map((a) => a.id)) : [];
     const hasPhoto = new Set(photos.map((p) => `${p.attendance_id}|${p.kind}`));
     const rec = (a, kind, iso, loc, lat, lng) => (iso ? { time: instantIso(iso), place: loc || '', lat: lat == null ? null : Number(lat), lng: lng == null ? null : Number(lng), photo_url: hasPhoto.has(`${a.id}|${kind}`) ? `/api/attendance/${a.id}/photo/${kind}` : null } : null);
@@ -145,6 +151,10 @@ module.exports = function register(app) {
         sign_in: a ? rec(a, 'in', a.check_in, a.in_loc, a.in_lat, a.in_lng) : null,
         sign_out: a ? rec(a, 'out', a.check_out, a.out_loc, a.out_lat, a.out_lng) : null,
         late_minutes: a ? Number(a.late_minutes) || 0 : 0,
+        // present | late | dayOff | leave | absent | pending (النهاردة ولسه) | upcoming (يوم جاي)
+        day_state: a && a.check_in ? (Number(a.late_minutes) > 0 ? 'late' : 'present')
+          : date > today0 ? 'upcoming' : isOff0 ? 'dayOff' : onLeave.has(u.id) ? 'leave' : date === today0 ? 'pending' : 'absent',
+        locations: (() => { const ids = require('../src/helpers').parseIds(u.location_ids); const m = locs.filter((l) => ids.includes(l.id)); return (m.length ? m : locs).map((l) => l.name); })(),
       };
     }));
   }));
