@@ -1,7 +1,7 @@
 'use strict';
-/* routes/live-location.js — الخريطة المباشرة: آخر موقع للموظف طول ما هو مسجّل حضور ولسه ما سجّلش انصراف
- * - التطبيق بيبعت الموقع كل دقيقة تقريبًا (POST /api/me/ping) وبيقف أول ما الموظف يسجّل الانصراف.
- * - السيرفر بيحفظ آخر نقطة بس (مفيش سجل مسارات)، وبيمسحها عند الانصراف. */
+/* routes/live-location.js — الخريطة المباشرة: آخر موقع للموظف طول اليوم (حتى بعد الانصراف)
+ * - التطبيق بيبعت الموقع كل دقيقة تقريبًا (POST /api/me/ping) من خدمة خلفية.
+ * - السيرفر بيحفظ آخر نقطة بس (مفيش سجل مسارات). */
 const { isLatLng, haversine } = require('../lib/utils');
 const { auth, need, wrap } = require('../src/middleware');
 const { settings, tzParts } = require('../src/bootstrap');
@@ -16,7 +16,7 @@ module.exports = function register(app) {
     const u = req.user; if (u.is_admin) return res.json({ tracking: false });
     const { lat, lng, acc } = req.body || {};
     const open = await db.get('SELECT 1 AS ok FROM attendance WHERE user_id=? AND date>=? AND check_in IS NOT NULL AND check_out IS NULL', u.id, yesterday(tzParts().date));
-    const mode = (await settings()).live_track_mode === 'shift' ? 'shift' : 'always';
+    const mode = 'always'; // التتبع طول اليوم دايمًا
     if (!open && mode !== 'always') { await db.run('DELETE FROM live_locations WHERE user_id=?', u.id); return res.json({ tracking: false, mode }); }
     if (!isLatLng(lat, lng)) return res.status(400).json({ error: 'موقع غير صالح' });
     const a = Number(acc); const accuracy = Number.isFinite(a) && a >= 0 ? Math.min(a, 99999) : null;
@@ -25,11 +25,11 @@ module.exports = function register(app) {
     res.json({ tracking: true, mode });
   }));
   // وضع التتبع الحالي (التطبيق بيسأل عنه عشان يعرف يبدأ التتبع طول اليوم ولا أثناء الحضور بس)
-  app.get('/api/me/tracking', auth, wrap(async (req, res) => res.json({ mode: (await settings()).live_track_mode === 'shift' ? 'shift' : 'always' })));
+  app.get('/api/me/tracking', auth, wrap(async (req, res) => res.json({ mode: 'always' })));
 
   app.get('/api/att/live', auth, need('attendance.view_all'), wrap(async (req, res) => {
     const users = await dashUsers(req.query), byId = Object.fromEntries(users.map((u) => [u.id, u]));
-    const mode = (await settings()).live_track_mode === 'shift' ? 'shift' : 'always';
+    const mode = 'always'; // التتبع طول اليوم دايمًا
     const [open0, locs, pings] = await Promise.all([
       db.all('SELECT user_id, check_in, in_lat, in_lng FROM attendance WHERE date>=? AND check_in IS NOT NULL AND check_out IS NULL', yesterday(tzParts().date)),
       db.all('SELECT id,name,lat,lng,radius_m FROM work_locations WHERE active=1 ORDER BY id'),
