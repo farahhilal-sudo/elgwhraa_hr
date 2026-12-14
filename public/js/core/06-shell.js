@@ -67,8 +67,9 @@ function go(page, opts = {}) {
 function menuHtml(sheet) {
   return menuVisible().map((m) => {
     if (!m.g) return `<button class="navi ${m.id === S.page ? 'on' : ''}" data-p="${m.id}">${ico(m.ic)}<span>${m.t}</span></button>`;
-    const has_on = m.items.some((i) => i[0] === S.page), open = sheet || has_on || S.open[m.g];
-    return `<div class="navgrp ${open ? 'open' : ''} ${has_on ? 'cur' : ''}"><button class="navi navg" data-g="${m.g}">${ico(m.ic)}<span>${m.t}</span>${ico('chev', 'chev')}</button>
+    // مجموعة واحدة بس مفتوحة (اللي فيها الصفحة الحالية)، وباقي المجموعات بتتقفل لما تفتح غيرها
+    const has_on = m.items.some((i) => i[0] === S.page), open = sheet || has_on;
+    return `<div class="navgrp ${open ? 'open' : ''} ${has_on ? 'cur' : ''}"><button class="navi navg" data-g="${m.g}" data-first="${m.items[0][0]}">${ico(m.ic)}<span>${m.t}</span>${ico('chev', 'chev')}</button>
       <div class="sub">${m.items.map((i) => `<button class="navi sm ${i[0] === S.page ? 'on' : ''}" data-p="${i[0]}">${i[3] ? ico(i[3]) : ''}<span>${i[1]}</span></button>`).join('')}</div></div>`;
   }).join('');
 }
@@ -112,7 +113,13 @@ function renderShell() {
   </div>`;
   const bind = (root) => {
     root.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => go(b.dataset.p)));
-    root.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { S.open[b.dataset.g] = !b.parentElement.classList.contains('open'); b.parentElement.classList.toggle('open'); }));
+    // الضغط على المجموعة بيفتح أول صفحة فيها على طول (والتابات اللي جوه الصفحة بتختار منها)، والمجموعة اللي كانت مفتوحة بتتقفل
+    root.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => {
+      const first = b.dataset.first;
+      if (!first || (b.parentElement.classList.contains('cur') && S.page === first)) return;
+      if (first === 'employees') S.emptab = 'list';
+      go(first);
+    }));
   };
   bind($('#nav'));
   document.querySelectorAll('.bottom [data-b]').forEach((b) => (b.onclick = () => {
