@@ -3,7 +3,7 @@
  * بيستخدمها محرك المرتبات (computeMonth) ولوحة المعلومات وتاب الجزاءات، فالأرقام بتطلع واحدة في الثلاثة.
  *
  * كل جزاء (تأخير / انصراف مبكر / غياب) له:
- *  - شرائح بالدقائق (kind: minutes = دقائق × أجر الساعة × المعامل، hours = ساعات أجر، day_fraction = جزء من أجر اليوم، fixed = مبلغ ثابت)
+ *  - شرائح بالدقائق (kind: minutes = دقائق التأخير بعد السماحية × أجر الساعة × معامل الشريحة اللي وقع فيها التأخير (زي موارد)، hours = ساعات أجر، day_fraction = جزء من أجر اليوم، fixed = مبلغ ثابت)
  *  - ما بعد آخر شريحة: 'last' يكمل بجزاء آخر شريحة، 'absent' يتحول لغياب عن اليوم، 'none' (القديم) مفيش جزاء
  *  - تكرار: rep_* = [{from: رقم المرة، mult: معامل}] — الجزاء بيتضاعف من المرة رقم from (العدّاد بيبدأ من جديد كل شهر)
  *  - rank_*: لو true، الجزاء اللي اتلغى أو لسه ما اتوافقش عليه ما بيتحسبش في ترتيب التكرار
@@ -13,25 +13,29 @@ const num = (v, d = 0) => { const x = Number(v); return Number.isFinite(x) ? x :
 const isOpen = (v) => v === null || v === undefined || v === '';
 
 /* ---------- الشرائح ---------- */
-// بيرجّع { amount, beyond }: beyond = التأخير عدّى آخر شريحة (ليها حد أعلى) والسياسة بتقول يتحول لغياب
-function tierCharge(tiers, m, daily, hourly, over) {
+// نفس طريقة «موارد»: الشريحة اللي وقع فيها التأخير هي اللي بتحدد المعامل، والخصم = المعامل × دقائق التأخير (محسوبة من آخر موعد حضور، يعني بعد السماحية)
+// وبيتطبق على *كل* الدقائق دي (مش على الدقائق اللي جوه نطاق الشريحة بس). مثال: سماحية 10، شرائح [11-30 ×2، 31-60 ×2.5]:
+// تأخير 20 دقيقة = 10 × 2 = 20 دقيقة راتب، وتأخير 40 دقيقة = 30 × 2.5 = 75 دقيقة راتب. الباقي (ساعات / جزء يوم / مبلغ ثابت) بيتخصم مرة واحدة للشريحة اللي وقع فيها التأخير.
+// offset = السماحية (الدقائق قبلها ما بتتحسبش). بيرجّع { amount, beyond }: beyond = التأخير عدّى آخر شريحة (ليها حد أعلى) والسياسة بتقول يتحول لغياب
+function tierCharge(tiers, m, daily, hourly, over, offset = 0) {
   const ts = [...(tiers || [])].sort((a, b) => a.from - b.from);
-  let total = 0;
-  ts.forEach((t, i) => {
-    let to = isOpen(t.to) ? Infinity : Number(t.to);
-    if (i === ts.length - 1 && over === 'last') to = Infinity;
-    if (m < t.from) return;
-    const v = num(t.value);
-    if (t.kind === 'minutes') total += ((Math.min(m, to) - t.from + 1) / 60) * hourly * v;
-    else if (m <= to) total += t.kind === 'fixed' ? v : t.kind === 'hours' ? v * hourly : v * daily;
-  });
   const last = ts[ts.length - 1];
-  return { amount: total, beyond: !!(last && over === 'absent' && !isOpen(last.to) && m > Number(last.to)) };
+  const hi = (t, i) => (isOpen(t.to) || (i === ts.length - 1 && over === 'last') ? Infinity : Number(t.to));
+  const pay = (t, mins) => {
+    const v = num(t.value);
+    return t.kind === 'minutes' ? (Math.max(0, mins - offset) / 60) * hourly * v : t.kind === 'fixed' ? v : t.kind === 'hours' ? v * hourly : v * daily;
+  };
+  let amount = 0;
+  const i = ts.findIndex((t, k) => m >= t.from && m <= hi(t, k));
+  if (i >= 0) amount = pay(ts[i], m);
+  // القديم (بعد آخر نطاق = مفيش جزاء إضافي): بنحاسب آخر شريحة على أقصى مدى ليها
+  else if (last && over === 'none' && !isOpen(last.to) && m > Number(last.to) && last.kind === 'minutes') amount = pay(last, Number(last.to));
+  return { amount, beyond: !!(last && over === 'absent' && !isOpen(last.to) && m > Number(last.to)) };
 }
 // الانصراف المبكر القديم (معامل واحد) = شريحة دقائق واحدة مفتوحة
 const earlyTiers = (p) => (Array.isArray(p.early_tiers) && p.early_tiers.length ? p.early_tiers : [{ from: 1, to: null, kind: 'minutes', value: num(p.early_factor) }]);
-const lateCharge = (p, m, daily, hourly) => tierCharge(p.tiers, m, daily, hourly, p.late_over);
-const earlyCharge = (p, m, daily, hourly) => tierCharge(earlyTiers(p), m, daily, hourly, p.early_over);
+const lateCharge = (p, m, daily, hourly) => tierCharge(p.tiers, m, daily, hourly, p.late_over, num(p.grace));
+const earlyCharge = (p, m, daily, hourly) => tierCharge(earlyTiers(p), m, daily, hourly, p.early_over, num(p.early_grace));
 
 /* ---------- الغياب (من السياسة، أو من الإعدادات العامة لو مفيش سياسة) ---------- */
 function absenceCfg(p, st = {}) {

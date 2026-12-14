@@ -37,7 +37,10 @@ function userRates(user, month, st, shiftHours) {
   // أجر اليوم/الساعة للجزاءات (تأخير/انصراف مبكر/غياب): على الأساسي بس (الافتراضي) أو على الأساسي + البدلات (penalty_basis = 'total')
   const penOnTotal = st.penalty_basis === 'total';
   const penDiv = Math.max(1, Number(st.penalty_days_divisor) || 30); // مقسوم ثابت للجزاءات (30 زي مواريد)
-  const penDailyRate = penOnTotal ? dailyRate : base / penDiv;
+  // حد أقصى لأساس الجزاءات (جنيه شهرياً): موارد بتحسب الجزاء على أساس ما يزيدش عن الرقم ده (3000) مهما كان الأساسي (0 = من غير حد)
+  const penCap = Number(st.penalty_base_cap) > 0 ? Number(st.penalty_base_cap) : 0;
+  const capped = (v) => (penCap ? Math.min(v, penCap) : v);
+  const penDailyRate = penOnTotal ? capped(total) / days : capped(base) / penDiv;
   return { wageDays: days, dailyRate, hourlyRate: dailyRate / hours, basicDaily: base / days, basicHourly: base / days / hours, penDailyRate, penHourlyRate: penDailyRate / hours };
 }
 

@@ -16,6 +16,8 @@ async function payrollCalcPage(box) {
       <label class="f full">جزاءات التأخير والانصراف المبكر والغياب بتتحسب على<select name="penalty_basis"><option value="basic" ${SETV.penalty_basis !== 'total' ? 'selected' : ''}>الأساسي بس (مثلاً أساسي 3000 + بدل 1000 ← أجر اليوم 100)</option><option value="total" ${SETV.penalty_basis === 'total' ? 'selected' : ''}>الأساسي + البدلات (أجر اليوم 133.33)</option></select>
         <span class="muted small" style="font-weight:400">استحقاق المرتب نفسه بيفضل على الأساسي + البدلات، والاختيار ده بيأثر على قيمة الجزاءات بس.</span></label>
         <label class="f">مقسوم أجر اليوم للجزاءات (على الأساسي) — ثابت 30 زي مواريد<input name="penalty_days_divisor" type="number" min="1" max="31" value="${SETV.penalty_days_divisor || 30}"></label>
+      <label class="f">الحد الأقصى لأساس الجزاءات (جنيه شهرياً) — 3000 زي مواريد<input name="penalty_base_cap" type="number" min="0" step="100" value="${esc(SETV.penalty_base_cap || 0)}">
+        <span class="muted small" style="font-weight:400">لو الأساسي أكبر من الرقم ده الجزاء بيتحسب عليه هو (مثلاً أساسي 4000 والحد 3000 ← أجر اليوم 100). اتركه 0 لو عايز الجزاء على الأساسي كله.</span></label>
       <h4 class="full sec">المكافآت والجزاءات والخصومات</h4>
       <label class="f">قيمة اليوم = المرتب ÷<input type="number" name="adjust_days_divisor" min="1" max="31" step="1" value="${esc(SETV.adjust_days_divisor || 26)}">
         <span class="muted small" style="font-weight:400">بيتطبق لما تكتب مكافأة/جزاء/خصم «بالأيام» (صفحة المكافآت والجزاءات، الطلبات، التطبيق) وعلى جزاء تأخير المهام.</span></label>
@@ -37,7 +39,7 @@ async function payrollCalcPage(box) {
     const c = cur();
     if (!(c.fixed >= 1 && c.fixed <= 31)) throw new Error('عدد الأيام الثابت بين 1 و 31');
     if (!(c.div >= 1 && c.div <= 31)) throw new Error('المقسوم عليه للمكافآت والجزاءات بين 1 و 31');
-    const b = { penalty_basis: f.penalty_basis.value, penalty_days_divisor: String(f.penalty_days_divisor.value || 30), wage_days_mode: c.mode, wage_days_fixed: String(c.fixed), adjust_days_divisor: String(c.div) };
+    const b = { penalty_basis: f.penalty_basis.value, penalty_days_divisor: String(f.penalty_days_divisor.value || 30), penalty_base_cap: String(Math.max(0, Number(f.penalty_base_cap.value) || 0)), wage_days_mode: c.mode, wage_days_fixed: String(c.fixed), adjust_days_divisor: String(c.div) };
     await api('/settings', 'PUT', b);
     Object.assign(SETV, b);
     toast('تم حفظ إعدادات احتساب المرتب');

@@ -38,6 +38,7 @@ const ON_BEHALF = ['bonus_req', 'deduction_req', 'allowance_req', 'suspend_req',
 const DEFAULT_SETTINGS = {
   company_name: 'GWHRAA HR',
   penalty_days_divisor: '30', // لما الجزاءات على الأساسي: أجر اليوم = الأساسي ÷ الرقم ده (ثابت 30)
+  penalty_base_cap: '0', // حد أقصى لأساس الجزاءات بالجنيه شهرياً (0 = بدون حد). موارد بتستخدم 3000: أساسي 4000 ← الجزاء على 3000
   penalty_basis: 'basic', // الجزاءات (تأخير/انصراف مبكر/غياب) بتتحسب على: 'basic' = الأساسي بس، 'total' = الأساسي + البدلات
   live_track_mode: 'always', // الخريطة المباشرة: 'shift' = أثناء الحضور فقط، 'always' = طول اليوم (للموظفين اللي وافقوا من التطبيق)
   timezone: 'Africa/Cairo',

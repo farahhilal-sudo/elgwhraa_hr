@@ -8,11 +8,11 @@ const R = require('../src/penalty-rules');
 const RATES = { dailyRate: 200, hourlyRate: 25 };
 const r2 = (x) => Math.round(x * 100) / 100;
 
-test('tierCharge: دقائق × أجر الساعة × المعامل داخل النطاق، وساعات وجزء يوم ومبلغ ثابت', () => {
+test('tierCharge: دقائق التأخير بعد السماحية × أجر الساعة × معامل الشريحة، وساعات وجزء يوم ومبلغ ثابت', () => {
   const t = [{ from: 11, to: 30, kind: 'minutes', value: 2 }];
-  assert.equal(R.tierCharge(t, 30, 200, 25, 'none').amount, (20 / 60) * 25 * 2);
-  assert.equal(R.tierCharge(t, 45, 200, 25, 'none').amount, (20 / 60) * 25 * 2); // بعد آخر نطاق: القديم مفيش جزاء إضافي
-  assert.equal(R.tierCharge(t, 45, 200, 25, 'last').amount, (35 / 60) * 25 * 2);  // يكمل بجزاء آخر نطاق
+  assert.equal(R.tierCharge(t, 30, 200, 25, 'none', 10).amount, (20 / 60) * 25 * 2); // سماحية 10 ← 20 دقيقة بعدها
+  assert.equal(R.tierCharge(t, 45, 200, 25, 'none', 10).amount, (20 / 60) * 25 * 2); // بعد آخر نطاق: القديم مفيش جزاء إضافي
+  assert.equal(R.tierCharge(t, 45, 200, 25, 'last', 10).amount, (35 / 60) * 25 * 2);  // يكمل بجزاء آخر نطاق
   assert.deepEqual(R.tierCharge(t, 45, 200, 25, 'absent').beyond, true);
   assert.equal(R.tierCharge(t, 30, 200, 25, 'absent').beyond, false);
   const p = [{ from: 1, to: 15, kind: 'hours', value: 1 }, { from: 16, to: 45, kind: 'day_fraction', value: 0.5 }, { from: 46, to: null, kind: 'fixed', value: 99 }];
@@ -131,4 +131,26 @@ test('مرتب دعاء (مرجع مواريد): أساسي 3000 + بدل 1000 �
   assert.equal(r.absent_days, 3); assert.equal(r.absence_deduction, 300); // 3 × (3000 ÷ 30)
   assert.equal(r.late_deduction, 3.33);                                    // 6د = 1.25 + 10د = 2.08 (أجر الدقيقة 0.2083)
   assert.equal(r.net, r2(1161.29 - 303.33));
+});
+
+test('tierCharge (زي موارد): معامل الشريحة × كل دقائق التأخير بعد السماحية، مش الدقائق اللي جوه الشريحة بس', () => {
+  // موارد: 0-20 ×2، 21-50 ×2.5 محسوبة من آخر موعد حضور؛ في الجوهرة بنزوّد السماحية (10) على الحدود
+  const t = [{ from: 11, to: 30, kind: 'minutes', value: 2 }, { from: 31, to: 60, kind: 'minutes', value: 2.5 }];
+  const mins = (m) => R.tierCharge(t, m, 0, 60, 'absent', 10).amount; // أجر ساعة 60 = جنيه للدقيقة
+  assert.equal(mins(23), 26);                 // 13 × 2
+  assert.equal(mins(46), 90);                 // 36 × 2.5 (مش 20×2 + 16×2.5)
+  assert.equal(mins(35), 62.5);               // 25 × 2.5
+  assert.equal(mins(10), 0);                  // جوه السماحية
+  assert.equal(R.tierCharge(t, 61, 0, 60, 'absent', 10).beyond, true);
+});
+
+test('أساس الجزاءات بحد أقصى (زي موارد): أساسي 4000 + بدل 3000 والحد 3000 ← الدقيقة 0.2083', () => {
+  const { userRates } = require('../src/pay-rates');
+  const u = { base_salary: 4000, allowances: 3000 };
+  const r = userRates(u, '2026-12', { penalty_base_cap: '3000' }, 8);
+  assert.equal(Math.round(r.penHourlyRate / 60 * 10000) / 10000, 0.2083);
+  const amt = (q) => Math.round(q * (r.penHourlyRate / 60) * 100) / 100;
+  assert.deepEqual([amt(12), amt(36), amt(6), amt(34)], [2.5, 7.5, 1.25, 7.08]);
+  assert.equal(Math.round(userRates(u, '2026-12', {}, 8).penHourlyRate / 60 * 10000) / 10000, 0.2778);
+  assert.equal(userRates({ base_salary: 2400, allowances: 0 }, '2026-12', { penalty_base_cap: '3000' }, 8).penDailyRate, 80);
 });

@@ -65,12 +65,12 @@ test('مثال التأخير: بعد السماحية دقيقة واحدة × 
   assert.equal(r.late_days, 1);
 });
 
-test('الشرائح تراكمية: 35 دقيقة = 20 دقيقة × 2 + 5 دقائق × 3', async () => {
+test('الشريحة اللي وقع فيها التأخير بتحدد المعامل: 35 دقيقة (بعد سماحية 10) = 25 × 3 (مش تراكمي)', async () => {
   const att = workdays('2026-11'); att[0].late_minutes = 35;
   reset({ att });
   const r = await computeMonth(USER, '2026-11', SETTINGS, []);
   const minute = 6000 / 30 / 8 / 60;
-  assert.equal(r.late_deduction, Math.round((20 * 2 + 5 * 3) * minute * 100) / 100);
+  assert.equal(r.late_deduction, Math.round(25 * 3 * minute * 100) / 100);
 });
 
 test('داخل السماحية (10 دقايق) مفيش خصم', async () => {
