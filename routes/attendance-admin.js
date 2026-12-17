@@ -69,8 +69,9 @@ app.get('/api/attendance/punch-info/:uid', auth, need('attendance.edit'), wrap(a
   const mine = all.filter((l) => ids.includes(l.id));
   res.json({ shift_start: u.shift_start, shift_end: u.shift_end, schedule_name: (sch && sch.name) || '', offices: (mine.length ? mine : all).map((l) => l.name) });
 }));
+// (اسم المسار manual-punch عشان /api/attendance/punch بتاع تسجيل الموظف من التطبيق وكان بيسبق ده ويرفض الويب)
 // kind=in: يفتح سجل اليوم بوقت الحضور (نفس حساب التأخير)، kind=out: يقفل سجل مفتوح (نفس حساب الانصراف المبكر والإضافي التلقائي)
-app.post('/api/attendance/punch', auth, need('attendance.edit'), wrap(async (req, res) => {
+app.post('/api/attendance/manual-punch', auth, need('attendance.edit'), wrap(async (req, res) => {
   const { user_id, kind, date, time, location = '', note = '' } = req.body || {};
   const u = await db.get('SELECT * FROM users WHERE id=?', toId(user_id));
   if (!u || u.is_admin) return res.status(404).json({ error: 'الموظف غير موجود' });

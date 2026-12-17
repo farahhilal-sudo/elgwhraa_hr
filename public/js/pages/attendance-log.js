@@ -176,7 +176,7 @@ async function punchModal(u, kind, done) {
   o.querySelectorAll('.pm-day').forEach((b) => (b.onclick = () => { sel = b.dataset.d; o.querySelectorAll('.pm-day').forEach((x) => x.classList.toggle('on', x === b)); }));
   $('#pmGo', o).onclick = (e) => run(e.currentTarget, async () => {
     const time = $('#pmTime', o).value; if (!time) throw new Error('اختار وقت التسجيل');
-    await api('/attendance/punch', 'POST', { user_id: u.id, kind, date: sel, time, location: $('#pmLoc', o).value, note: $('#pmNote', o).value });
+    await api('/attendance/manual-punch', 'POST', { user_id: u.id, kind, date: sel, time, location: $('#pmLoc', o).value, note: $('#pmNote', o).value });
     o.close(); toast(isIn ? 'تم تسجيل الحضور' : 'تم تسجيل الانصراف'); if (done) done();
   });
 }

@@ -109,9 +109,16 @@ function otPayFor(ot, hours, hourlyRate, st) {
   const rate = parseFloat(st.overtime_minute_rate);
   return rate > 0 ? round2(Math.round(hours * 60) * rate) : round2(hours * hourlyRate * parseFloat(st.overtime_factor || 2));
 }
-// الإضافي التلقائي: انصراف بعد معاد نهاية الشفت (مثلاً 5:05 والشفت بينتهي 5:00) = 5 دقايق إضافي في طلب وقت إضافي تلقائي
+// الإضافي التلقائي: بيتحسب من لحظة إكمال ساعات الدوام (وقت الحضور الفعلي + مدة الشفت) مش من نهاية الشفت الرسمية.
+// مثال شفت 9:00–6:00 (9 ساعات): حضر 9:30 ← ساعاته بتخلص 6:30، فانصراف 6:15 مفيهوش إضافي، وانصراف 6:45 = 15 دقيقة إضافي.
+// الحضور قبل بداية الشفت ما بيقدّمش النهاية (الحساب من بداية الشفت).
 async function syncAutoOvertime(u, date, outMin, st) {
-  const start = toMin(u.shift_start), end = toMin(u.shift_end);
+  const start = toMin(u.shift_start);
+  let end = toMin(u.shift_end);
+  if (end > start) {
+    const a = await db.get('SELECT check_in FROM attendance WHERE user_id=? AND date=?', u.id, date);
+    if (a && a.check_in) end = Math.min(1439, Math.max(end, Math.max(tzParts(new Date(a.check_in)).minutes, start) + (end - start)));
+  }
   const pctx = await getPolicyCtx();
   const off = isWeekendDay(st, date) || holidayMap(pctx, date, date).has(date); // أيام العطل ليها قاعدة التعويض
   const otp = policiesFor(u, pctx).ot;
