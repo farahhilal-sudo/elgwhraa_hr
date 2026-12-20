@@ -7,8 +7,8 @@ const { dashData, dashRange, dashUsers, isWeekendDay } = require('../src/dash-da
 const { settings, tzParts } = require('../src/bootstrap');
 const { ALL_TYPES, LEAVE_TYPES, REQUEST_TYPES } = require('../src/constants');
 const { auth, need, wrap } = require('../src/middleware');
-const { getPolicyCtx, getTiers, graceOf, holidayMap, otIgnored, otPayFor, policiesFor, policyOvertime, profileOf, tierDeduction } = require('../src/payroll-engine');
-const { absentDay, occurrences, partialAmount, presentDay } = require('../src/penalty-rules');
+const { getPolicyCtx, getTiers, graceOf, holidayMap, otIgnored, otPayFor, policiesFor, policyOvertime, profileOf, scheduleFacts, tierDeduction } = require('../src/payroll-engine');
+const { absentDay, occurrences, partialDay, presentDay } = require('../src/penalty-rules');
 const { userRates } = require('../src/pay-rates');
 
 
@@ -70,8 +70,7 @@ app.get('/api/dash/agg', auth, need('dashboard.view'), wrap(async (req, res) => 
   const occ = occurrences();
   const list = users.map((u) => {
     const { pen, ot } = policiesFor(u, pctx);
-    const prof = profileOf(u, pctx), unpaidBreak = prof && prof.break_paid === false ? Math.max(0, Number(prof.break_min) || 0) : 0;
-    const shiftHours = Math.max(1, (shiftMinutes(u.shift_start, u.shift_end) - unpaidBreak) / 60);
+    const { shiftHours, dayWeight, needPunch } = scheduleFacts(u, pctx); // نفس حقائق كشف المرتب (استراحة/وزن/لزوم الحضور)
     const rateAt = (m) => userRates(u, m, st, shiftHours); // أجر اليوم بيتغير حسب عدد أيام كل شهر في المدى
     let absentDays = 0, absentMoney = 0, lateMinutes = 0, earlyMinutes = 0, earlyMoney = 0, tierTotal = 0, partialTotal = 0, worked = 0;
     if (evalFrom <= upto) for (const d of eachDay(evalFrom, upto)) {
@@ -80,12 +79,12 @@ app.get('/api/dash/agg', auth, need('dashboard.view'), wrap(async (req, res) => 
       const a = att.get(u.id + '|' + d), fl = (k) => fm.get(`${u.id}|${d}|${k}`), ym = d.slice(0, 7);
       if (a && a.check_in) {
         if (pen) {
-          const ev = presentDay(pen, { st, flags: { late: fl('late'), early: fl('early') }, late: a.late_minutes, early: a.early_minutes, rates, occ, uid: u.id, ym });
+          const ev = presentDay(pen, { st, flags: { late: fl('late'), early: fl('early') }, late: a.late_minutes, early: a.early_minutes, rates, occ, uid: u.id, ym, weight: dayWeight });
           if (!inRange) continue;
           if (ev.late && ev.late.charged && !ev.late.edited) lateMinutes += ev.lm;
           if (ev.early && ev.early.charged && !ev.early.edited) earlyMinutes += ev.em;
           for (const [r, isEarly] of [[ev.late, false], [ev.early, true]]) if (r) { if (r.asAbsent) absentMoney += r.amount; else if (isEarly) earlyMoney += r.amount; else tierTotal += r.amount; }
-          if (pen.partial_on && !a.check_out && d < today) partialTotal += partialAmount(pen, dailyRate);
+          if (pen.partial_on && !a.check_out && d < today) { const pd = partialDay(pen, { f: fl('partial'), rates, occ, uid: u.id, ym }); if (pd.charged) partialTotal += pd.amount; }
         } else {
           if (!inRange) continue;
           const lm = a.late_minutes, em = a.early_minutes, wl = (fl('late') && !fl('late').applied), we = (fl('early') && !fl('early').applied);
@@ -93,8 +92,8 @@ app.get('/api/dash/agg', auth, need('dashboard.view'), wrap(async (req, res) => 
           if (lm > 0 && !wl) tierTotal += tierDeduction(tiers, lm, dailyRate);
         }
         if (inRange && a.check_out) worked += Math.max(0, (new Date(a.check_out) - new Date(a.work_start || a.check_in)) / 60000);
-      } else if (!covered.has(u.id + '|' + d) && d < today) {
-        const f = fl('absent'), ab = absentDay(pen, st, { f, rates, occ, uid: u.id, ym });
+      } else if (!covered.has(u.id + '|' + d) && d < today && needPunch) {
+        const f = fl('absent'), ab = absentDay(pen, st, { f, rates, occ, uid: u.id, ym, weight: dayWeight });
         if (inRange) { if (!(f && !f.applied)) absentDays++; absentMoney += ab.amount; }
       }
     }

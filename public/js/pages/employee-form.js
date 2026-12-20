@@ -81,6 +81,7 @@ async function empForm(u, done) {
       { t: 'أساس الدفع', s: 'الراتب الأساسي', h: 'فترات دفع المرتب وأساس الحساب.', g: 'sal', html: `
         ${csel('pay_period', 'month', 'فترات دفع المرتب', [['month', 'شهر'], ['week', 'أسبوع']])}${csel('currency', 'EGP', 'العملة', [['EGP', 'جنيه مصري (EGP)'], ['SAR', 'ريال سعودي (SAR)'], ['USD', 'دولار (USD)']])}
         ${csel('pay_basis', 'month', 'احسب الراتب حسب', [['month', 'شهر'], ['day', 'اليوم'], ['hour', 'ساعة']], true)}
+        ${csel('pen_day_basis', '', 'أجر يوم الجزاءات بالأيام (الغياب وما شابه)', [['', 'حسب إعدادات المالية (الأساسي ÷ 30)'], ['total26', 'الأساسي + الحافز ÷ 26 (زي موارد)']], true)}
         <label class="f">المرتب الأساسي <b class="req">*</b><input type="number" step="0.01" min="0" name="base_salary" value="${u && u.base_salary != null ? u.base_salary : ''}" required></label>` },
       { t: 'البدلات', s: 'الإضافات المتكررة إلى الراتب الأساسي', h: 'الإضافات المتكررة إلى الراتب الأساسي (مجموعها هو بدلات الموظف في حساب المرتب).', g: 'sal', html: listHtml('allow_list') + '<input type="hidden" name="allowances" value="0">' },
       { t: 'الخصومات', s: 'المبالغ المخصصة المأخوذة من الراتب', h: 'المبالغ المخصصة المأخوذة من الراتب الإجمالي (للتوثيق، والخصومات الفعلية تُسجَّل من صفحة الخصومات).', g: 'sal', html: listHtml('deduct_list') },

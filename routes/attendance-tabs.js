@@ -7,8 +7,8 @@ const { round2, toId } = require('../src/helpers');
 const { db } = require('../src/db');
 const { REQUEST_TYPES } = require('../src/constants');
 const { dashData, dashRange, dashUsers, isWeekendDay } = require('../src/dash-data');
-const { getPolicyCtx, getTiers, holidayMap, policiesFor, profileOf } = require('../src/payroll-engine');
-const { absentDay, occurrences, presentDay } = require('../src/penalty-rules');
+const { getPolicyCtx, getTiers, holidayMap, policiesFor, profileOf, scheduleFacts } = require('../src/payroll-engine');
+const { absentDay, occurrences, partialDay, presentDay } = require('../src/penalty-rules');
 const { userRates } = require('../src/pay-rates');
 
 module.exports = function register(app) {
@@ -34,23 +34,24 @@ const penHandler = wrap(async (req, res) => {
     rows.push({ user_id: u.id, user_name: u.name, department: u.department || '', date: d, kind, reason, value, unit, amount, edited: !!(f && f.ov_value !== null && f.ov_value !== undefined), orig_value: orig.value, orig_unit: orig.unit, check_in: at ? at.check_in : null, check_out: at ? at.check_out : null, from: 'المرتب', applied: f ? !!f.applied : !pending, pending: !f && pending, by: f ? f.by_name : '', at: f ? f.at : null, note: f ? f.note : '' });
   };
   const info = users.map((u) => {
-    const { pen } = policiesFor(u, pctx), prof = profileOf(u, pctx), ub = prof && prof.break_paid === false ? Math.max(0, Number(prof.break_min) || 0) : 0;
-    // (shiftMinutes بتدعم الوردية الليلية؛ قبل كده الوردية اللي بتعدّي منتصف الليل كانت بتطلع ساعة واحدة فأجر الساعة بيتضخّم)
-    const shiftHours = Math.max(1, (shiftMinutes(u.shift_start, u.shift_end) - ub) / 60);
-    // الجزاءات بتتحسب على أجر اليوم/الساعة بتاع الجزاءات (الأساسي بس افتراضياً — إعداد penalty_basis)
-    return { u, pen, ratesAt: (m) => { const r = userRates(u, m, st, shiftHours); return { ...r, dailyRate: r.penDailyRate, hourlyRate: r.penHourlyRate }; } };
+    // نفس حقائق كشف المرتب (استراحة غير مدفوعة / وزن اليوم / لزوم الحضور) عشان أجر الدقيقة يطلع واحد في المالية وهنا
+    const { pen } = policiesFor(u, pctx), { shiftHours, dayWeight, needPunch } = scheduleFacts(u, pctx);
+    // الجزاءات بتتحسب على أجر اليوم/الساعة بتاع الجزاءات (الأساسي بس افتراضياً — إعداد penalty_basis، مع الحد الأقصى penalty_base_cap)
+    return { u, pen, dayWeight, needPunch, ratesAt: (m) => { const r = userRates(u, m, st, shiftHours); return { ...r, dailyRate: r.penDailyRate, hourlyRate: r.penHourlyRate }; } };
   });
   for (const d of eachDay(evalFrom, to < today ? to : today)) {
     if (isWeekendDay(st, d) || hmap.has(d)) continue;
-    for (const { u, pen, ratesAt } of info) {
+    for (const { u, pen, ratesAt, dayWeight, needPunch } of info) {
       const rates = ratesAt(d.slice(0, 7)), { dailyRate, hourlyRate } = rates, ym = d.slice(0, 7);
       if (d < u.hire_date) continue;
       const a = att.get(u.id + '|' + d), fl = (k) => flags.get(`${u.id}|${d}|${k}`);
       if (a && a.check_in) {
         if (pen) {
-          const ev = presentDay(pen, { st, flags: { late: fl('late'), early: fl('early') }, late: a.late_minutes, early: a.early_minutes, rates, occ, uid: u.id, ym });
+          const ev = presentDay(pen, { st, flags: { late: fl('late'), early: fl('early') }, late: a.late_minutes, early: a.early_minutes, rates, occ, uid: u.id, ym, weight: dayWeight });
           if (ev.late) { if (ev.late.asAbsent) push(u, d, 'late', `تأخير (${ev.lm} دقيقة) تجاوز آخر نطاق: يُحتسب غياب`, round2(ev.late.days), 'الأيام', ev.late.pending); else push(u, d, 'late', `جزاء التأخير (${ev.lm} دقيقة)`, round2(ev.late.would), 'جنيه', ev.late.pending); }
           if (ev.early) { if (ev.early.asAbsent) push(u, d, 'early', `انصراف مبكر (${ev.em} دقيقة) تجاوز آخر نطاق: يُحتسب غياب`, round2(ev.early.days), 'الأيام', ev.early.pending); else push(u, d, 'early', `جزاء الانصراف مبكرًا (${ev.em} دقيقة)`, round2(ev.early.would), 'جنيه', ev.early.pending); }
+          // «بدون تسجيل انصراف»: كان بيتخصم في المرتب من غير ما يظهر هنا (فمكانش ينفع تعفيه أو تعدّله). دلوقتي بيظهر زي باقي الجزاءات
+          if (pen.partial_on && !a.check_out && d < today) { const pd = partialDay(pen, { f: fl('partial'), rates, occ, uid: u.id, ym }); push(u, d, 'partial', 'جزاء عدم تسجيل الانصراف', round2(pd.value), pd.unit === 'fixed' ? 'جنيه' : 'الأيام', pd.pending); }
         } else {
           const lm = a.late_minutes, em = a.early_minutes;
           if (lm > 0) {
@@ -59,13 +60,13 @@ const penHandler = wrap(async (req, res) => {
           }
           if (em > 0) push(u, d, 'early', 'جزاء تسجيل الانصراف مبكرًا', round2((em / 60) * lateFactor), 'الساعات');
         }
-      } else if (!covered.has(u.id + '|' + d) && d < today) {
-        const ab = absentDay(pen, st, { f: fl('absent'), rates, occ, uid: u.id, ym });
+      } else if (!covered.has(u.id + '|' + d) && d < today && needPunch) {
+        const ab = absentDay(pen, st, { f: fl('absent'), rates, occ, uid: u.id, ym, weight: dayWeight });
         if (!ab.off && ab.days > 0) push(u, d, 'absent', 'غائب - عدم الحضور', round2(ab.days), 'الأيام', ab.pending);
       }
     }
   }
-  const reason = ['absent', 'late', 'early'].includes(req.query.reason) ? req.query.reason : null;
+  const reason = ['absent', 'late', 'early', 'partial'].includes(req.query.reason) ? req.query.reason : null;
   res.json({ rows: rows.filter((r) => !reason || r.kind === reason).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.user_name.localeCompare(b.user_name))).slice(0, 3000) });
 });
 app.get('/api/att/penalties', auth, need('attendance.view_all'), penHandler);
@@ -77,7 +78,7 @@ app.post('/api/att/penalties/flag', auth, need('attendance.edit'), wrap(async (r
   if (!items.length) return res.status(400).json({ error: 'اختار عنصر واحد على الأقل' });
   for (const it of items) {
     const uid = toId(it.user_id);
-    if (!uid || !isDate(it.date) || !['absent', 'late', 'early'].includes(it.kind)) return res.status(400).json({ error: 'بيانات غير صحيحة' });
+    if (!uid || !isDate(it.date) || !['absent', 'late', 'early', 'partial'].includes(it.kind)) return res.status(400).json({ error: 'بيانات غير صحيحة' });
     if (!(await db.get('SELECT id FROM users WHERE id=?', uid))) return res.status(404).json({ error: 'موظف غير موجود' });
     await db.run(`INSERT INTO penalty_flags(user_id,date,kind,applied,note,by_user,by_name,at) VALUES(?,?,?,?,?,?,?,?)
       ON CONFLICT(user_id,date,kind) DO UPDATE SET applied=excluded.applied, note=excluded.note, by_user=excluded.by_user, by_name=excluded.by_name, at=excluded.at`,

@@ -95,6 +95,13 @@ function presentDay(pen, c) {
   out.early = one('early', pen.early_on, em > 0 ? earlyCharge(pen, em, daily, hourly) : {}, c.flags.early, approval, pen.rank_early !== false, pen.rep_early, em);
   return out;
 }
+// انصراف ناقص: يوم فيه حضور من غير انصراف (وفات اليوم). بيتحكم فيه الإعفاء والتعديل اليدوي زي باقي الجزاءات (kind = 'partial')
+function partialDay(pen, c) {
+  if (!(pen && pen.partial_on)) return { on: false, charged: false, amount: 0 };
+  const { dailyRate: daily, hourlyRate: hourly } = c.rates;
+  const r = settle({ f: c.f, approval: !!pen.require_approval, rank: false, rep: null, occ: c.occ, key: `${c.uid}|${c.ym}|partial`, base: partialAmount(pen, daily), daily, hourly });
+  return { on: true, ...r, value: num(pen.partial_value), unit: pen.partial_kind === 'fixed' ? 'fixed' : 'days' };
+}
 const partialAmount = (pen, daily) => (pen && pen.partial_on ? (pen.partial_kind === 'fixed' ? num(pen.partial_value) : num(pen.partial_value) * daily) : 0);
 
-module.exports = { absenceCfg, absentDay, earlyCharge, earlyTiers, lateCharge, occurrences, ovMoney, partialAmount, presentDay, repMult, settle, tierCharge };
+module.exports = { absenceCfg, absentDay, earlyCharge, earlyTiers, lateCharge, occurrences, ovMoney, partialAmount, partialDay, presentDay, repMult, settle, tierCharge };

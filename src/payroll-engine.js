@@ -9,7 +9,7 @@ const { LEAVE_TYPES } = require('./constants');
 const { notifyManagers, round2 } = require('./helpers');
 const { isWeekendDay } = require('./dash-data');
 const { userRates } = require('./pay-rates');
-const { absentDay, ovMoney, partialAmount, presentDay, occurrences, tierCharge } = require('./penalty-rules');
+const { absentDay, ovMoney, partialDay, presentDay, occurrences, tierCharge } = require('./penalty-rules');
 
 
 /* ---------- شرائح خصم التأخير ---------- */
@@ -174,11 +174,8 @@ async function computeMonth(user, month, st, tiers = []) {
   // ملف الإجازة والاستراحة: لو الاستراحة غير مدفوعة بتتشال من ساعات الوردية المدفوعة (بيرتفع أجر الساعة)
   const prof = profileOf(user, pctx);
   const sch = scheduleOf(user, pctx);
-  // لو موعد العمل متفعّل فيه «تجاوز إعدادات الاستراحة»: استراحة الموعد هي غير المدفوعة بدل ملف الإجازة
-  const unpaidBreak = sch && sch.break_override === true ? Math.max(0, Number(sch.brk) || 0) : prof && prof.break_paid === false ? Math.max(0, Number(prof.break_min) || 0) : 0;
-  const dayWeight = sch && Number(sch.weight) > 0 ? Number(sch.weight) : 1; // وزن يوم العمل (نصف يوم = 0.5)
-  const needPunch = !(sch && sch.require_start === false); // لو تسجيل الدخول مش مطلوب: اليوم من غير حضور مش غياب
-  const shiftHours = Math.max(1, (shiftMinutes(user.shift_start, user.shift_end) - unpaidBreak) / 60);
+  // (الاستراحة غير المدفوعة ووزن اليوم وساعات الوردية: من مصدر واحد مشترك مع تاب الجزاءات واللوحة عشان الأرقام تطلع واحدة)
+  const { unpaidBreak, dayWeight, needPunch, shiftHours } = scheduleFacts(user, pctx);
   // أجر اليوم = (الأساسي + الحافز/البدلات) ÷ عدد أيام الشهر (من الإعدادات ← المالية ← احتساب المرتب)
   const { wageDays, dailyRate, hourlyRate, basicHourly, penDailyRate, penHourlyRate } = userRates(user, month, st, shiftHours);
   const hmap = holidayMap(pctx, first, last);
@@ -226,7 +223,10 @@ async function computeMonth(user, month, st, tiers = []) {
           if (lm > 0) { lateDays++; if (!wl && !ol) lateTierTotal += tierDeduction(tiers, lm, penDailyRate); }
         }
         // انصراف ناقص: يوم فات فيه حضور من غير انصراف
-        if (pen && pen.partial_on && !a.check_out && d < today) { partialDays++; partialTotal += partialAmount(pen, penDailyRate); }
+        if (pen && pen.partial_on && !a.check_out && d < today) {
+          const pd = partialDay(pen, { f: flagMap.get(d + '|partial'), rates: { dailyRate: penDailyRate, hourlyRate: penHourlyRate }, occ, uid: user.id, ym: month });
+          if (pd.charged) { partialDays++; partialTotal += pd.amount; }
+        }
       }
       else if (covered.has(d)) { leaveDays++; if (unpaidDaysSet.has(d)) unpaidLeaveCount++; }
       else if (d < today && needPunch) {
@@ -288,4 +288,17 @@ async function computeMonth(user, month, st, tiers = []) {
   };
 }
 
-module.exports = { otIgnored, computeMonth, getPolicyCtx, getTiers, graceOf, scheduleOf, holidayMap, invalidatePolicyCtx, otPayFor, policiesFor, policyLate, policyOvertime, profileOf, syncAutoOvertime, tierDeduction };
+// حقائق موعد عمل الموظف اللي بتأثر على أسعار الجزاءات: الاستراحة غير المدفوعة، وزن اليوم، لزوم تسجيل الحضور، وساعات الوردية المدفوعة.
+// مصدر واحد لكشف المرتب وتاب الجزاءات واللوحة (قبل كده كل واحد كان بيحسبها لوحده فأجر الدقيقة كان بيطلع مختلف بين المالية ونافذة الجزاء)
+function scheduleFacts(user, pctx) {
+  const prof = profileOf(user, pctx), sch = scheduleOf(user, pctx);
+  // لو موعد العمل متفعّل فيه «تجاوز إعدادات الاستراحة»: استراحة الموعد هي غير المدفوعة بدل ملف الإجازة
+  const unpaidBreak = sch && sch.break_override === true ? Math.max(0, Number(sch.brk) || 0) : prof && prof.break_paid === false ? Math.max(0, Number(prof.break_min) || 0) : 0;
+  return {
+    unpaidBreak,
+    dayWeight: sch && Number(sch.weight) > 0 ? Number(sch.weight) : 1, // وزن يوم العمل (نصف يوم = 0.5)
+    needPunch: !(sch && sch.require_start === false), // لو تسجيل الدخول مش مطلوب: اليوم من غير حضور مش غياب
+    shiftHours: Math.max(1, (shiftMinutes(user.shift_start, user.shift_end) - unpaidBreak) / 60),
+  };
+}
+module.exports = { scheduleFacts, otIgnored, computeMonth, getPolicyCtx, getTiers, graceOf, scheduleOf, holidayMap, invalidatePolicyCtx, otPayFor, policiesFor, policyLate, policyOvertime, profileOf, syncAutoOvertime, tierDeduction };

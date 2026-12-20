@@ -31,6 +31,11 @@ async function init() {
   await pool.query('ALTER TABLE penalty_flags ADD COLUMN IF NOT EXISTS ov_value DOUBLE PRECISION');
   await pool.query('ALTER TABLE penalty_flags ADD COLUMN IF NOT EXISTS ov_unit TEXT');
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT');
+  // مرة واحدة: أساس الجزاءات بحد أقصى 3000 زي موارد (أساسي 4000 ← الجزاء على 3000). لو اتضبط يدوي بعد كده بيفضل زي ما هو
+  if (!(await pool.query("SELECT 1 FROM settings WHERE key='mig_penalty_cap_3000'")).rowCount) {
+    await pool.query("INSERT INTO settings(key,value) VALUES('penalty_base_cap','3000') ON CONFLICT(key) DO UPDATE SET value='3000' WHERE settings.value IN ('0','')");
+    await pool.query("INSERT INTO settings(key,value) VALUES('mig_penalty_cap_3000','1') ON CONFLICT(key) DO NOTHING");
+  }
   // مواقع الحضور المسموحة لكل موظف (قائمة ids). لو فاضية، الموظف يقدر يسجل من أي موقع معرّف.
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS location_ids TEXT NOT NULL DEFAULT '[]'");
   await pool.query('ALTER TABLE work_locations ADD COLUMN IF NOT EXISTS active INTEGER NOT NULL DEFAULT 1');

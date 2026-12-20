@@ -47,7 +47,7 @@ ATT_VIEWS.att_penalties = async (body) => {
   const D = () => ({ tpl: '', q: '', from: monthStart(), to: monthEnd(), applied: '', dept: '', emp: '', reason: '', extra: [] });
   const f = S.penf = { ...D(), ...(S.penf || {}) };
   const EXT = { days: ['بالأيام فقط', (r) => r.unit === 'الأيام'], hours: ['بالساعات فقط', (r) => r.unit === 'الساعات'], fixed: ['بقيمة ثابتة فقط', (r) => r.unit === 'جنيه'] };
-  const REASONS = [['absent', 'غائب - عدم الحضور'], ['late', 'جزاء التأخير'], ['early', 'جزاء الانصراف مبكرًا']];
+  const REASONS = [['absent', 'غائب - عدم الحضور'], ['late', 'جزاء التأخير'], ['early', 'جزاء الانصراف مبكرًا'], ['partial', 'جزاء عدم تسجيل الانصراف']];
   let rows = [], sel = new Set(), byKey = {};
   const key = (r) => `${r.user_id}|${r.date}|${r.kind}`;
   const filtered = () => {
@@ -152,4 +152,3 @@ ATT_VIEWS.att_checkins = (body) => catalog(body, { readOnly: true, range: attRan
     a.check_out && { id: a.id + 'o', type: 'out', iso: a.check_out, user_name: a.user_name, date: a.date, loc: a.out_loc, face: a.out_face, lat: a.out_lat, lng: a.out_lng, manual: !!a.note }].filter(Boolean)).sort((x, y) => (x.iso < y.iso ? 1 : -1)),
   cols: [['الموظف', (r) => `<b>${esc(r.user_name)}</b>`], ['التاريخ', (r) => r.date.replace(/-/g, ' - ')], ['النوع', (r) => `<span class="badge ${r.type === 'in' ? 'b-ok' : 'b-warn'}">${r.type === 'in' ? 'حضور' : 'انصراف'}</span>`],
     ['الوقت', (r) => `<span dir="ltr">${clock12(r.iso)}</span>`], ['الموقع', (r) => esc(r.loc || '—')], ['تطابق الوجه', (r) => (r.face != null ? 100 - Math.round(r.face * 100) + '%' : r.manual ? 'يدوي' : '—')], ['الخريطة', (r) => locLink(r.lat, r.lng)]] });
-
