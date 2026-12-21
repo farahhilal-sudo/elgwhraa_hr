@@ -27,10 +27,13 @@ function tierCharge(tiers, m, daily, hourly, over, offset = 0) {
   };
   let amount = 0;
   const i = ts.findIndex((t, k) => m >= t.from && m <= hi(t, k));
-  if (i >= 0) amount = pay(ts[i], m);
+  let tier = null;
+  const info = (t, k, mins) => ({ index: k + 1, kind: t.kind, value: num(t.value), penMinutes: Math.max(0, mins - offset) * num(t.value) });
+  if (i >= 0) { amount = pay(ts[i], m); tier = info(ts[i], i, m); }
   // القديم (بعد آخر نطاق = مفيش جزاء إضافي): بنحاسب آخر شريحة على أقصى مدى ليها
-  else if (last && over === 'none' && !isOpen(last.to) && m > Number(last.to) && last.kind === 'minutes') amount = pay(last, Number(last.to));
-  return { amount, beyond: !!(last && over === 'absent' && !isOpen(last.to) && m > Number(last.to)) };
+  else if (last && over === 'none' && !isOpen(last.to) && m > Number(last.to) && last.kind === 'minutes') { amount = pay(last, Number(last.to)); tier = info(last, ts.length - 1, Number(last.to)); }
+  // tier = الشريحة اللي وقع فيها التأخير (رقمها ونوعها) — لعرضها في قايمة الجزاءات زي موارد: «تأخير شريحة 2 — 62.50 دقائق»
+  return { amount, tier, beyond: !!(last && over === 'absent' && !isOpen(last.to) && m > Number(last.to)) };
 }
 // الانصراف المبكر القديم (معامل واحد) = شريحة دقائق واحدة مفتوحة
 const earlyTiers = (p) => (Array.isArray(p.early_tiers) && p.early_tiers.length ? p.early_tiers : [{ from: 1, to: null, kind: 'minutes', value: num(p.early_factor) }]);
@@ -88,7 +91,7 @@ function presentDay(pen, c) {
   const one = (kind, on, ch, f, approval, rank, rep, minutes) => {
     if (!(minutes > 0) || !on) return null;
     if (ch.beyond) return asAbsent(f);
-    return settle({ f, approval, rank, rep, occ: c.occ, key: `${c.uid}|${c.ym}|${kind}`, base: ch.amount, daily, hourly });
+    return { ...settle({ f, approval, rank, rep, occ: c.occ, key: `${c.uid}|${c.ym}|${kind}`, base: ch.amount, daily, hourly }), tier: ch.tier || null };
   };
   const approval = !!pen.require_approval;
   out.late = one('late', pen.late_on, lm > 0 ? lateCharge(pen, lm, daily, hourly) : {}, c.flags.late, approval, pen.rank_late !== false, pen.rep_late, lm);

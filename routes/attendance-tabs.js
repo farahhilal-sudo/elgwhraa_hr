@@ -23,6 +23,16 @@ const penHandler = wrap(async (req, res) => {
   const flags = new Map((await db.all('SELECT * FROM penalty_flags WHERE date BETWEEN ? AND ?', evalFrom, to)).map((f) => [`${f.user_id}|${f.date}|${f.kind}`, f]));
   const lateFactor = parseFloat(st.late_factor || 1), rows = [];
   const UNIT_AR = { days: 'الأيام', fixed: 'جنيه', hours: 'الساعات', minutes: 'الدقائق' };
+  // صف الشريحة زي موارد: «تأخير شريحة 2» والكمية = دقائق الراتب (دقائق التأخير بعد السماحية × المعامل) والوحدة «الدقائق» — مش مبلغ بالجنيه
+  const tierRow = (x, rt, label) => {
+    const tr = x.tier, w = Number(x.would) || 0;
+    if (!tr) return { reason: label, value: round2(w), unit: 'جنيه' };
+    const name = `${label} شريحة ${tr.index}`;
+    if (tr.kind === 'minutes') return { reason: name, value: rt.hourlyRate > 0 ? round2(w / (rt.hourlyRate / 60)) : round2(tr.penMinutes), unit: 'الدقائق' };
+    if (tr.kind === 'hours') return { reason: name, value: rt.hourlyRate > 0 ? round2(w / rt.hourlyRate) : round2(tr.value), unit: 'الساعات' };
+    if (tr.kind === 'day_fraction') return { reason: name, value: rt.dailyRate > 0 ? round2(w / rt.dailyRate) : round2(tr.value), unit: 'الأيام' };
+    return { reason: name, value: round2(w), unit: 'جنيه' };
+  };
   const push = (u, d, kind, reason, value, unit, pending = false) => {
     if (d < from) return;
     const f = flags.get(`${u.id}|${d}|${kind}`);
@@ -48,8 +58,8 @@ const penHandler = wrap(async (req, res) => {
       if (a && a.check_in) {
         if (pen) {
           const ev = presentDay(pen, { st, flags: { late: fl('late'), early: fl('early') }, late: a.late_minutes, early: a.early_minutes, rates, occ, uid: u.id, ym, weight: dayWeight });
-          if (ev.late) { if (ev.late.asAbsent) push(u, d, 'late', `تأخير (${ev.lm} دقيقة) تجاوز آخر نطاق: يُحتسب غياب`, round2(ev.late.days), 'الأيام', ev.late.pending); else push(u, d, 'late', `جزاء التأخير (${ev.lm} دقيقة)`, round2(ev.late.would), 'جنيه', ev.late.pending); }
-          if (ev.early) { if (ev.early.asAbsent) push(u, d, 'early', `انصراف مبكر (${ev.em} دقيقة) تجاوز آخر نطاق: يُحتسب غياب`, round2(ev.early.days), 'الأيام', ev.early.pending); else push(u, d, 'early', `جزاء الانصراف مبكرًا (${ev.em} دقيقة)`, round2(ev.early.would), 'جنيه', ev.early.pending); }
+          if (ev.late) { if (ev.late.asAbsent) push(u, d, 'late', 'جزاء تسجيل الحضور المتأخر', round2(ev.late.days), 'الأيام', ev.late.pending); else { const q = tierRow(ev.late, rates, 'تأخير'); push(u, d, 'late', q.reason, q.value, q.unit, ev.late.pending); } }
+          if (ev.early) { if (ev.early.asAbsent) push(u, d, 'early', 'جزاء تسجيل الانصراف مبكرًا', round2(ev.early.days), 'الأيام', ev.early.pending); else { const q = tierRow(ev.early, rates, 'انصراف مبكر'); push(u, d, 'early', q.reason, q.value, q.unit, ev.early.pending); } }
           // «بدون تسجيل انصراف»: كان بيتخصم في المرتب من غير ما يظهر هنا (فمكانش ينفع تعفيه أو تعدّله). دلوقتي بيظهر زي باقي الجزاءات
           if (pen.partial_on && !a.check_out && d < today) { const pd = partialDay(pen, { f: fl('partial'), rates, occ, uid: u.id, ym }); push(u, d, 'partial', 'جزاء عدم تسجيل الانصراف', round2(pd.value), pd.unit === 'fixed' ? 'جنيه' : 'الأيام', pd.pending); }
         } else {
@@ -62,7 +72,7 @@ const penHandler = wrap(async (req, res) => {
         }
       } else if (!covered.has(u.id + '|' + d) && d < today && needPunch) {
         const ab = absentDay(pen, st, { f: fl('absent'), rates, occ, uid: u.id, ym, weight: dayWeight });
-        if (!ab.off && ab.days > 0) push(u, d, 'absent', 'غائب - عدم الحضور', round2(ab.days), 'الأيام', ab.pending);
+        if (!ab.off && ab.days > 0) push(u, d, 'absent', 'جزاء عدم الحضور', round2(ab.days), 'الأيام', ab.pending);
       }
     }
   }

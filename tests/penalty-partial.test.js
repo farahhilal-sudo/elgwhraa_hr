@@ -63,3 +63,13 @@ test('scheduleFacts: الاستراحة غير المدفوعة بتقلل سا�
   invalidatePolicyCtx(); ST.cfg = [POLICY, SCHED()];
   assert.equal(scheduleFacts(USER, await getPolicyCtx()).shiftHours, 8);
 });
+
+test('قايمة الجزاءات زي موارد: بيانات الشريحة (رقمها ونوعها) بتوصل مع التأخير ودقايق الراتب = دقايق بعد السماحية × المعامل', () => {
+  const pen = { grace: 10, late_on: true, late_over: 'absent', tiers: [{ from: 11, to: 30, kind: 'minutes', value: 2 }, { from: 31, to: 60, kind: 'minutes', value: 2.5 }] };
+  const rates = { dailyRate: 100, hourlyRate: 100 / 9 };
+  const ev = R.presentDay(pen, { st: {}, flags: {}, late: 34, early: 0, rates, occ: R.occurrences(), uid: 1, ym: '2026-12' });
+  assert.equal(ev.late.tier.index, 2); assert.equal(ev.late.tier.kind, 'minutes');
+  assert.equal(ev.late.tier.penMinutes, 60);                                  // (34-10) × 2.5
+  assert.equal(Math.round(ev.late.would / (rates.hourlyRate / 60) * 100) / 100, 60); // الكمية المعروضة
+  assert.equal(Math.round(ev.late.would * 100) / 100, 11.11);                 // زي موارد: 60 دقيقة = 11.11
+});
