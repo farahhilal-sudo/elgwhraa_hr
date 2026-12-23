@@ -36,7 +36,6 @@ final user = await api.login(username, password);   // وخزّن api.token
 | `punch('in' \| 'out', ...)` | `POST /attendance/punch` |
 | `attendanceMine(month)` / `history(month)` | `GET /attendance/mine?month=`، `GET /app/history?month=` |
 | `penaltiesMine(from, to)` | `GET /att/penalties/mine?from=&to=` |
-| `ping(lat, lng)` | `POST /me/ping` |
 | `requestsMine / createRequest / meta` | `GET /requests/mine`، `POST /requests`، `GET /meta` |
 | `payrollMine(month) / payrollHistory(year)` | `GET /payroll/mine?month=`، `GET /payroll/mine/history?year=` |
 | `loansMine / adjustments` | `GET /loans/mine`، `GET /app/adjustments` |
@@ -52,23 +51,6 @@ final user = await api.login(username, password);   // وخزّن api.token
   1. تقفل «بصمة الوجه» في موعد العمل للموظفين اللي هيسجّلوا من تطبيق فلاتر (الإعدادات ← الحضور ← مواعيد العمل). السيلفي بيتحفظ كصورة إثبات.
   2. بعدين نضيف مطابقة وجه على السيرفر تستقبل الصورة نفسها، وده شغل إضافي في الباك إند.
 
-## الموقع المباشر في الخلفية (اللي ما كانش ينفع على الويب)
-الباك إند جاهز: `POST /api/me/ping` بياخد `{lat, lng, acc}` ويرد `{tracking: true|false}`. بيحفظ آخر نقطة بس، وبيقول `false` (ويمسح النقطة) لما الموظف يسجّل انصراف. صفحة **الحضور ← الخريطة المباشرة** بتعرضها تلقائي وبتفضّلها على موقع الحضور لو حديثة (آخر 10 دقايق).
-
-اللي محتاج تعمله في تطبيق فلاتر:
-1. بعد `punch('in')` ابدأ خدمة خلفية بتنادي `ping` كل 60 ثانية. وبعد `punch('out')` أو لما `ping` يرجّع `false` اوقفها.
-2. **أندرويد:** foreground service مع إشعار دائم («بنشارك موقعك أثناء الدوام»). استخدم `flutter_background_service` أو `geolocator` بـ `AndroidSettings(foregroundNotificationConfig: ...)`. الصلاحيات: `ACCESS_FINE_LOCATION` و`ACCESS_BACKGROUND_LOCATION` و`FOREGROUND_SERVICE_LOCATION`.
-3. **iOS:** صلاحية «Always» + `UIBackgroundModes: location` + نص `NSLocationAlwaysAndWhenInUseUsageDescription` واضح.
-4. اطلب موافقة الموظف صراحة قبل التفعيل، واتأكد إن التتبع أثناء الدوام بس مسموح في لوائح الشركة والقانون عندكم.
-
-مثال لحلقة الإرسال (بسيطة):
-```dart
-Timer.periodic(const Duration(seconds: 60), (t) async {
-  final p = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium));
-  final still = await api.ping(p.latitude, p.longitude, accuracy: p.accuracy);
-  if (!still) t.cancel();
-});
-```
 
 ## تطبيق الموبايل `/api/mobile/v1` (الرد دايماً `{ "data": ... }`)
 | الطلب | الوصف |

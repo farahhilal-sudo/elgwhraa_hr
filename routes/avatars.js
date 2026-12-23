@@ -16,9 +16,15 @@ const canSet = async (me, uid) => {
 app.get('/api/users/:id/avatar', auth, wrap(async (req, res) => {
   const uid = toId(req.params.id);
   if (!uid || !canSee(req.user, uid)) return res.status(404).end();
-  const r = await db.get('SELECT photo, updated_at FROM user_avatars WHERE user_id=?', uid);
+  // الأول تاريخ التحديث بس: لو المتصفح عنده نفس النسخة مبنسحبش الصورة من القاعدة
+  const v = await db.get('SELECT updated_at FROM user_avatars WHERE user_id=?', uid);
+  if (!v) return res.status(404).end();
+  const etag = `"${uid}-${v.updated_at}"`;
+  res.set({ 'Cache-Control': 'private, no-cache', ETag: etag });
+  if (req.headers['if-none-match'] === etag) return res.status(304).end();
+  const r = await db.get('SELECT photo FROM user_avatars WHERE user_id=?', uid);
   if (!r) return res.status(404).end();
-  res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-cache', ETag: `"${uid}-${r.updated_at}"` });
+  res.set('Content-Type', 'image/jpeg');
   res.send(r.photo);
 }));
 app.post('/api/users/:id/avatar', auth, wrap(async (req, res) => {

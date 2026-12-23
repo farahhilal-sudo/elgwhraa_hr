@@ -11,7 +11,7 @@ flutter run --dart-define=API_BASE_URL=https://دومين-النظام/api/mobil
 
 ## المسارات
 auth: login (اسم مستخدم/بريد/موبايل) · register (بانتظار موافقة المدير) · forgot-password (طلب للإدارة) · logout
-me · me/details · me/password · me/ping (الموقع المباشر)
+me · me/details · me/password
 schedule · attendance/punch (in/out + selfie + lat/lng) · schedule/history · attendance/corrections
 dashboard · requests (GET/POST) · claims · penalties · assignments · adjustments · payroll · notifications · notifications/settings · employees
 
