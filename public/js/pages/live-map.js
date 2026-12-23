@@ -43,5 +43,5 @@ ATT_VIEWS.att_live = async (body) => {
   const md0 = $('#lmmode', body); if (md0) md0.onchange = () => run(md0, async () => { await api('/settings', 'PUT', { live_track_mode: md0.value }); toast(md0.value === 'always' ? 'التتبع طول اليوم شغّال (لمن وافق من الموظفين على التطبيق)' : 'التتبع أثناء الحضور فقط'); safe(); });
   const safe = () => draw().catch((e) => toast(e.message));
   $('#lmref', body).onclick = safe; await draw(); setTimeout(() => map.invalidateSize(), 200);
-  timer = setInterval(safe, 30000);
+  timer = setInterval(() => { if (!document.hidden || !document.body.contains(body)) safe(); }, 120000);
 };
