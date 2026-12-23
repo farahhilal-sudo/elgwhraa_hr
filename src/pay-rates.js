@@ -37,11 +37,17 @@ function userRates(user, month, st, shiftHours) {
   // أجر اليوم/الساعة للجزاءات (تأخير/انصراف مبكر/غياب): على الأساسي بس (الافتراضي) أو على الأساسي + البدلات (penalty_basis = 'total')
   const penOnTotal = st.penalty_basis === 'total';
   const penDiv = Math.max(1, Number(st.penalty_days_divisor) || 30); // مقسوم ثابت للجزاءات (30 زي مواريد)
-  // حد أقصى لأساس الجزاءات (جنيه شهرياً): موارد بتحسب الجزاء على أساس ما يزيدش عن الرقم ده (3000) مهما كان الأساسي (0 = من غير حد)
+  // حد أقصى لأساس سعر الدقيقة/الساعة في الجزاءات (جنيه شهرياً): موارد بتحسبها على أساس ما يزيدش عن الرقم ده (3000) مهما كان الأساسي (0 = من غير حد)
   const penCap = Number(st.penalty_base_cap) > 0 ? Number(st.penalty_base_cap) : 0;
   const capped = (v) => (penCap ? Math.min(v, penCap) : v);
-  const penDailyRate = penOnTotal ? capped(total) / days : capped(base) / penDiv;
-  return { wageDays: days, dailyRate, hourlyRate: dailyRate / hours, basicDaily: base / days, basicHourly: base / days / hours, penDailyRate, penHourlyRate: penDailyRate / hours };
+  // الحد الأقصى بيتطبق على سعر الدقيقة/الساعة بس (زي موارد: غياب فرح 3 أيام = 400 على أساسيها 4000، لكن دقيقة التأخير على 3000).
+  // أجر اليوم للجزاءات (غياب / جزء يوم / انصراف ناقص) بيفضل على الأساسي كله.
+  // خيار على مستوى الموظف (بيانات الموظف ← أساس الدفع): أجر يوم الجزاءات بالأيام = (الأساسي + الحافز) ÷ 26 زي موارد لبعض الموظفين (محمد خالد: 18000 ÷ 26 = 692.31)
+  let cfg = user.emp_cfg; if (typeof cfg === 'string') { try { cfg = JSON.parse(cfg || '{}'); } catch { cfg = {}; } }
+  const dayOnTotal26 = !!cfg && cfg.pen_day_basis === 'total26';
+  const penDailyRate = dayOnTotal26 ? total / payConfig(st).adjDivisor : penOnTotal ? total / days : base / penDiv;
+  const penMinuteBaseDaily = penOnTotal ? capped(total) / days : capped(base) / penDiv;
+  return { wageDays: days, dailyRate, hourlyRate: dailyRate / hours, basicDaily: base / days, basicHourly: base / days / hours, penDailyRate, penHourlyRate: penMinuteBaseDaily / hours };
 }
 
 // قيمة بند بالأيام (مكافأة/جزاء/خصم): الأيام × (الأساسي أو الأساسي + البدلات) ÷ المقسوم عليه (26 افتراضياً)

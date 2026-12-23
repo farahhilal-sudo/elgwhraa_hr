@@ -182,7 +182,7 @@ async function applyRequestEffect(r, by, loanCfg) {
   }
   else if (r.type === 'ignore_exception') {
     // تجاهل استثناء: بعد الموافقة بيتعفى الموظف من جزاءات اليوم (تأخير + انصراف مبكر + غياب)
-    for (const kind of ['late', 'early', 'absent']) await db.run(`INSERT INTO penalty_flags(user_id,date,kind,applied,note,by_user,by_name,at) VALUES(?,?,?,?,?,?,?,?)
+    for (const kind of ['late', 'early', 'absent', 'partial']) await db.run(`INSERT INTO penalty_flags(user_id,date,kind,applied,note,by_user,by_name,at) VALUES(?,?,?,?,?,?,?,?)
       ON CONFLICT(user_id,date,kind) DO UPDATE SET applied=0, note=excluded.note, by_user=excluded.by_user, by_name=excluded.by_name, at=excluded.at`, r.user_id, r.from_date, kind, 0, 'تجاهل استثناء (طلب موافَق عليه)', by.id, by.name, new Date().toISOString());
   }
   else if (r.type === 'suspend_req') await db.run('UPDATE users SET active=0, suspended_at=? WHERE id=? AND is_admin=0 AND active=1', tzParts().date, r.user_id);
