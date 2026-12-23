@@ -120,9 +120,6 @@ module.exports = function register(app) {
   /* ---------------- المدير / المالك: لوحة الشركة والطلبات الواردة (نفس صلاحيات الويب) ---------------- */
   get('/admin/dashboard', auth, via('/api/dashboard'));
   get('/admin/requests', auth, via('/api/requests'));
-  // الخريطة المباشرة + تغيير وضع التتبع (settings.manage)
-  get('/admin/live', auth, via('/api/att/live'));
-  app.put(BASE + '/admin/live/mode', auth, via('/api/settings', { body: (b) => ({ live_track_mode: b.live_track_mode === 'always' ? 'always' : 'shift' }) }));
   app.post(BASE + '/admin/requests/:id/decide', auth, (req, res, next) => {
     const id = parseInt(req.params.id, 10);
     if (!id) return res.status(400).json({ error: 'رقم الطلب غير صحيح' });
@@ -227,8 +224,6 @@ module.exports = function register(app) {
   }));
   app.post(BASE + '/me/password', auth, via('/api/me/password', { body: (b) => ({ old_password: b.old_password || b.current_password || '', new_password: b.new_password || b.password || '' }) }));
   // الموقع المباشر: التطبيق بيبعته في الخلفية طول الوردية
-  app.post(BASE + '/me/ping', auth, via('/api/me/ping'));
-  app.get(BASE + '/me/tracking', auth, via('/api/me/tracking'));
 
   /* ---------------- الجدول وتسجيل الحضور ---------------- */
   get('/schedule', authAs, wrap(async (req, res) => {

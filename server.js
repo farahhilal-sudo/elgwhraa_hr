@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { ready, settings } = require('./src/bootstrap');
 const { db, pool } = require('./src/db');
 const { computeMonth } = require('./src/payroll-engine');
-const { cleanupPhotos } = require('./src/helpers');
+const { lazyJobs } = require('./src/lazy-jobs');
 
 
 const PORT = process.env.PORT || 3000;
@@ -106,9 +106,13 @@ app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1d' }));
 // للاستضافات اللي بتفحص الصحة أو أدوات "إبقاء السيرفر صاحي" — مبتلمسش قاعدة البيانات
 app.get('/healthz', (req, res) => res.type('text').send('ok'));
 
+// التتبع اتشال. بنرد على نسخ تطبيق الموبايل القديمة اللي لسه بتبعت موقعها، من غير ما نلمس القاعدة
+app.post(['/api/me/ping', '/api/mobile/v1/me/ping'], (req, res) => res.json({ tracking: false, mode: 'off' }));
+app.get(['/api/me/tracking', '/api/mobile/v1/me/tracking'], (req, res) => res.json({ mode: 'off' }));
+
 // أي طلب /api بيستنى لحد ما قاعدة البيانات تجهز (أول تشغيل)
 app.use('/api', (req, res, next) => {
-  ready.then(() => next(), () => res.status(503).json({ error: 'قاعدة البيانات غير متاحة حالياً، حاول بعد لحظات' }));
+  ready.then(() => { if (require.main === module) lazyJobs(); next(); }, () => res.status(503).json({ error: 'قاعدة البيانات غير متاحة حالياً، حاول بعد لحظات' }));
 });
 
 // ===== مجموعات الـ API (بنفس ترتيب التسجيل الأصلي) =====
@@ -132,7 +136,6 @@ require('./routes/employee-app')(app);
 require('./routes/tasks')(app);
 require('./routes/hr-docs')(app);
 require('./routes/assets')(app);
-require('./routes/live-location')(app);
 require('./routes/mobile')(app);
 
 
@@ -151,13 +154,6 @@ module.exports = { app, db, pool, computeMonth, settings, ready };
 if (require.main === module) {
   ready.catch((e) => { console.error('فشل تجهيز قاعدة البيانات:', e); process.exit(1); });
   process.on('unhandledRejection', (e) => console.error('unhandledRejection:', e));
-  ready.then(cleanupPhotos); setInterval(cleanupPhotos, 24 * 3600 * 1000).unref();
-  // كل 10 دقايق: المهام المتأخرة بتتحوّل لطلب جزاء للمدير
-  const sweep = () => require('./src/tasks').sweepOverdueTasks().catch((e) => console.error('sweepOverdueTasks:', e));
-  ready.then(sweep); setInterval(sweep, 10 * 60 * 1000).unref();
-  // كل 10 دقايق: تذكيرات الحضور/الانصراف والانصراف التلقائي حسب مواعيد العمل
-  const sweepAtt = () => require('./src/attendance-jobs').sweepAttendance().catch((e) => console.error('sweepAttendance:', e));
-  ready.then(sweepAtt); setInterval(sweepAtt, 10 * 60 * 1000).unref();
   const server = app.listen(PORT, () => console.log(`الخادم يعمل على المنفذ ${PORT}`));
   // إيقاف نظيف عند إعادة تشغيل الاستضافة: نكمّل الطلبات الجارية ونقفل الاتصال بالقاعدة
   const stop = () => { server.close(() => pool.end().finally(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); };
