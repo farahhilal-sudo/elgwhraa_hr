@@ -106,11 +106,9 @@ app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1d' }));
 // للاستضافات اللي بتفحص الصحة أو أدوات "إبقاء السيرفر صاحي" — مبتلمسش قاعدة البيانات
 app.get('/healthz', (req, res) => res.type('text').send('ok'));
 
-// تتبع الموقع المباشر مقفول افتراضياً: بيرد من غير ما يلمس القاعدة (شغّله بـ LIVE_TRACKING=1)
-if (process.env.LIVE_TRACKING !== '1') {
-  app.post(['/api/me/ping', '/api/mobile/v1/me/ping'], (req, res) => res.json({ tracking: false, mode: 'off' }));
-  app.get(['/api/me/tracking', '/api/mobile/v1/me/tracking'], (req, res) => res.json({ mode: 'off' }));
-}
+// التتبع اتشال. بنرد على نسخ تطبيق الموبايل القديمة اللي لسه بتبعت موقعها، من غير ما نلمس القاعدة
+app.post(['/api/me/ping', '/api/mobile/v1/me/ping'], (req, res) => res.json({ tracking: false, mode: 'off' }));
+app.get(['/api/me/tracking', '/api/mobile/v1/me/tracking'], (req, res) => res.json({ mode: 'off' }));
 
 // أي طلب /api بيستنى لحد ما قاعدة البيانات تجهز (أول تشغيل)
 app.use('/api', (req, res, next) => {
@@ -138,7 +136,6 @@ require('./routes/employee-app')(app);
 require('./routes/tasks')(app);
 require('./routes/hr-docs')(app);
 require('./routes/assets')(app);
-require('./routes/live-location')(app);
 require('./routes/mobile')(app);
 
 

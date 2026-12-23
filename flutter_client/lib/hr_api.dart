@@ -132,13 +132,6 @@ class HrApi {
   /// الجزاءات في فترة (YYYY-MM-DD).
   Future<dynamic> penaltiesMine(String from, String to) => _send('GET', '/att/penalties/mine', query: {'from': from, 'to': to});
 
-  // ---------- الموقع المباشر ----------
-  /// ابعت موقعك كل ~60 ثانية طول ما إنت مسجّل حضور. لو الرد `tracking == false` اوقف الخدمة (إنت سجّلت انصراف).
-  Future<bool> ping(double lat, double lng, {double? accuracy}) async {
-    final r = await _map(_send('POST', '/me/ping', body: {'lat': lat, 'lng': lng, 'acc': accuracy}));
-    return r['tracking'] == true;
-  }
-
   // ---------- الطلبات ----------
   Future<dynamic> requestsMine() => _send('GET', '/requests/mine');
 

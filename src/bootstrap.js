@@ -19,8 +19,8 @@ async function settings() {
 }
 const putSetting = (k, v) => db.run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, v);
 
-let jwtSecret;
-async function init() {
+// إنشاء/تحديث الجداول في أي قاعدة (الأساسية أو الاحتياطية)
+async function applySchema(pool) {
   await pool.query(SCHEMA);
   // قواعد البيانات القديمة: نسمح بنوع "جزاء" في البنود الإضافية
   await pool.query('ALTER TABLE adjustments DROP CONSTRAINT IF EXISTS adjustments_kind_check');
@@ -55,7 +55,6 @@ async function init() {
   await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_code ON users(employee_code) WHERE employee_code <> ''");
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS notif_prefs TEXT NOT NULL DEFAULT '{}'");
   await pool.query("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS cat TEXT NOT NULL DEFAULT ''");
-  await pool.query('CREATE TABLE IF NOT EXISTS live_locations (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, lat DOUBLE PRECISION NOT NULL, lng DOUBLE PRECISION NOT NULL, acc DOUBLE PRECISION, at TEXT NOT NULL)');
   await pool.query('CREATE TABLE IF NOT EXISTS breaks (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, date TEXT NOT NULL, start_at TEXT NOT NULL, end_at TEXT)');
   await pool.query('CREATE INDEX IF NOT EXISTS idx_breaks_user_date ON breaks(user_id, date)');
   await pool.query('ALTER TABLE attendance ADD COLUMN IF NOT EXISTS in_loc TEXT');
@@ -63,8 +62,14 @@ async function init() {
   await pool.query('ALTER TABLE attendance ADD COLUMN IF NOT EXISTS out_loc TEXT');
   await pool.query('ALTER TABLE attendance ADD COLUMN IF NOT EXISTS edited_by INTEGER');
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TEXT'); // تاريخ إيقاف الموظف (سجله القديم بيفضل محفوظ)
+}
+
+let jwtSecret;
+async function init() {
+  await applySchema(pool);
   // نقل البيانات من قاعدة قديمة (مرة واحدة) قبل أي قيم افتراضية
   if (process.env.MIGRATE_FROM) await require('./migrate').migrate(process.env.MIGRATE_FROM);
+  await require('./backup').promoteIfBackup();
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
     await db.run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING', k, v);
   }
@@ -128,7 +133,7 @@ async function init() {
     console.log('تمت إعادة تعيين كلمة مرور المدير (RESET_ADMIN_PASSWORD). شيل المتغير بعد الدخول.');
   }
 }
-const ready = init();
+const ready = Promise.resolve().then(init);
 
 /* ---------------- أدوات ---------------- */
 function tzParts(date = new Date()) {
@@ -145,4 +150,4 @@ function tzParts(date = new Date()) {
 const getJwtSecret = () => jwtSecret; // بيستخدمه الـ auth والـ login وتغيير كلمة المرور (المتغيّر نفسه جوه الوحدة دي)
 const resetSettingsCache = () => { settingsCache = null; }; // لمّا الإعدادات تتغيّر نحمّلها فوراً
 
-module.exports = { getJwtSecret, putSetting, ready, resetSettingsCache, settings, tzParts };
+module.exports = { applySchema, getJwtSecret, putSetting, ready, resetSettingsCache, settings, tzParts };
