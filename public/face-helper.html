@@ -12,7 +12,16 @@
   s.onload = function () {
     var M = CDN + '/model/';
     Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(M), faceapi.nets.faceLandmark68Net.loadFromUri(M), faceapi.nets.faceRecognitionNet.loadFromUri(M)])
-      .then(function () { ready = true; post({ ready: true }); })
+      .then(async function () {
+        // تشغيلة تجريبية عشان أول بصمة متبقاش بطيئة
+        try {
+          var c = document.createElement('canvas'); c.width = c.height = 224;
+          await faceapi.detectSingleFace(c, new faceapi.TinyFaceDetectorOptions({ inputSize: 224 }));
+          await faceapi.nets.faceLandmark68Net.detectLandmarks(c);
+          await faceapi.nets.faceRecognitionNet.computeFaceDescriptor(c);
+        } catch (e) { /* مش مهم */ }
+        ready = true; post({ ready: true });
+      })
       .catch(function () { post({ fatal: 'تعذّر تحميل نظام التعرّف على الوجه، تأكد من الإنترنت' }); });
   };
   s.onerror = function () { post({ fatal: 'تعذّر تحميل نظام التعرّف على الوجه، تأكد من الإنترنت' }); };
@@ -25,7 +34,7 @@
       try {
         var d = null;
         for (var i = 0; i < 3 && !d; i++) {
-          d = await faceapi.detectSingleFace(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 })).withFaceLandmarks().withFaceDescriptor();
+          d = await faceapi.detectSingleFace(img, new faceapi.TinyFaceDetectorOptions({ inputSize: i === 0 ? 224 : 320, scoreThreshold: 0.5 })).withFaceLandmarks().withFaceDescriptor();
         }
         if (!d) return post({ error: 'مش لاقي وجه واضح، قرّب وزوّد الإضاءة' });
         post({ descriptor: Array.prototype.slice.call(d.descriptor) });
