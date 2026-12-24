@@ -160,16 +160,20 @@ PAGES.home = async (view) => {
     }
     const label = btn.innerHTML;
     await run(btn, async () => {
-      let pos = null;
-      if (S.me.settings.needs_geo) { btn.textContent = t('Getting your location...'); pos = await getPos(); }
+      // الموقع بيتحدد في نفس وقت التقاط الوجه بدل ما الكاميرا تستناه
+      const posP = S.me.settings.needs_geo ? getPos() : Promise.resolve(null); posP.catch(() => {});
       const d = await captureFace(type === 'in' ? t('Confirm face to sign in') : t('Confirm face to sign out'), { photo: true, quick: true });
+      if (S.me.settings.needs_geo) btn.textContent = t('Getting your location...');
+      const pos = await posP;
+      btn.textContent = 'جارٍ التسجيل...';
       await api('/attendance/punch', 'POST', { type, lat: pos && pos.lat, lng: pos && pos.lng, descriptor: d.descriptor, photo: d.photo });
       toast(type === 'in' ? t('Signed in ✔') : t('Signed out ✔'));
-      S.me = await api('/me'); loaded.clear(); await loadMonth(today.slice(0, 7)); draw();
+      loaded.clear(); [S.me] = await Promise.all([api('/me'), loadMonth(today.slice(0, 7))]); draw();
     });
     if (btn.isConnected) btn.innerHTML = label;
   }
   draw();
+  if (!u.is_admin) warmPunch(u, S.me.settings.needs_geo);
   loadMonth(today.slice(0, 7)).then(() => { if ($('#strip')) draw(); });
 };
 

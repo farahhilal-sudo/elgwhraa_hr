@@ -9,12 +9,19 @@ function loadFace() {
   faceReady = new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = FACE_CDN + '/dist/face-api.js';
+    s.crossOrigin = 'anonymous'; // عشان خدمة التطبيق تقدر تخزّنه على الموبايل
     s.onload = async () => {
       try {
         const M = FACE_CDN + '/model/';
-        await faceapi.nets.tinyFaceDetector.loadFromUri(M);
-        await faceapi.nets.faceLandmark68Net.loadFromUri(M);
-        await faceapi.nets.faceRecognitionNet.loadFromUri(M);
+        // التلات نماذج بيتحمّلوا مع بعض بدل ورا بعض
+        await Promise.all([faceapi.nets.tinyFaceDetector, faceapi.nets.faceLandmark68Net, faceapi.nets.faceRecognitionNet].map((n) => n.loadFromUri(M)));
+        // تشغيلة تجريبية على صورة فاضية: أول فحص بيبقى أبطأ بكتير، فبنخلّصه قبل ما الموظف يضغط
+        try {
+          const c = document.createElement('canvas'); c.width = c.height = 224;
+          await faceapi.detectSingleFace(c, faceOpts());
+          await faceapi.nets.faceLandmark68Net.detectLandmarks(c);
+          await faceapi.nets.faceRecognitionNet.computeFaceDescriptor(c);
+        } catch {}
         resolve();
       } catch (e) { reject(e); }
     };
@@ -23,6 +30,7 @@ function loadFace() {
   }).catch((e) => { faceReady = null; throw e; });
   return faceReady;
 }
+const faceOpts = (size = 224) => new faceapi.TinyFaceDetectorOptions({ inputSize: size, scoreThreshold: 0.5 });
 const dist = (a, b) => Math.sqrt(a.reduce((s, x, i) => s + (x - b[i]) ** 2, 0));
 /** يفتح الكاميرا ويرجّع بصمة الوجه (متوسط 3 لقطات). */
 function snapPhoto(v) { // صورة صغيرة (360px JPEG) من الكاميرا: حوالي 15-20KB فقط
@@ -45,9 +53,12 @@ function captureFace(title, opts = {}) {
     (async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('المتصفح لا يدعم الكاميرا (تأكد من استخدام رابط https)');
+        const models = loadFace(); models.catch(() => {}); // بيتحمّل مع فتح الكاميرا مش بعدها
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+        if (!o.isConnected) return stop(); // اتقفلت قبل ما الكاميرا تفتح
         const v = $('video', o); v.srcObject = stream; await v.play();
-        await loadFace();
+        st('<span class="spin"></span> جارٍ تجهيز التعرّف على الوجه...');
+        await models;
         st('ضع وجهك داخل الدائرة ثم اضغط التقاط');
         $('#fgo', o).disabled = false;
         $('#fgo', o).onclick = async () => {
@@ -58,8 +69,8 @@ function captureFace(title, opts = {}) {
               st(`<span class="spin"></span> جارٍ التقاط الوجه (${i + 1}/${N})... ثبّت وجهك`);
               let d = null;
               for (let tries = 0; tries < 6 && !d; tries++) {
-                d = await faceapi.detectSingleFace(v, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 })).withFaceLandmarks().withFaceDescriptor();
-                if (!d) await new Promise((r) => setTimeout(r, 300));
+                d = await faceapi.detectSingleFace(v, faceOpts(tries < 2 ? 224 : 320)).withFaceLandmarks().withFaceDescriptor(); // مقاس صغير أسرع، ولو ملقاش بنكبّره
+                if (!d) await new Promise((r) => setTimeout(r, 100));
               }
               if (!d) throw new Error('مش لاقي وجه واضح، قرّب وزوّد الإضاءة');
               ds.push(Array.from(d.descriptor)); if (opts.photo && !photo) photo = snapPhoto(v);
@@ -76,12 +87,17 @@ function captureFace(title, opts = {}) {
     })();
   });
 }
+// بنجهّز التعرّف على الوجه والموقع أول ما الشاشة الرئيسية تفتح
+function warmPunch(u, needsGeo) {
+  if (!u.face_exempt) setTimeout(() => loadFace().catch(() => {}), 300);
+  if (needsGeo) getPos().catch(() => {});
+}
 function getPos() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error('المتصفح لا يدعم تحديد الموقع'));
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
       (e) => reject(new Error(e.code === 1 ? 'لازم تسمح بالوصول للموقع (GPS)' : 'تعذّر تحديد موقعك، فعّل الـ GPS وحاول تاني')),
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 }); // موقع عمره أقل من 30 ثانية بيتقبل فوراً
   });
 }

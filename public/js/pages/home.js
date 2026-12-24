@@ -73,12 +73,15 @@ PAGES.home = async (view) => {
   async function punch(type, btn) {
     const label = btn.innerHTML;
     await run(btn, async () => {
-      let pos = null;
-      if (S.me.settings.needs_geo) { btn.textContent = 'جارٍ تحديد موقعك...'; pos = await getPos(); }
+      // الموقع بيتحدد في نفس وقت التقاط الوجه بدل ما الكاميرا تستناه
+      const posP = S.me.settings.needs_geo ? getPos() : Promise.resolve(null); posP.catch(() => {});
       const d = await captureFace(type === 'in' ? 'تأكيد الوجه للحضور' : 'تأكيد الوجه للانصراف', { photo: true, quick: true });
+      if (S.me.settings.needs_geo) btn.textContent = 'جارٍ تحديد موقعك...';
+      const pos = await posP;
+      btn.textContent = 'جارٍ التسجيل...';
       await api('/attendance/punch', 'POST', { type, lat: pos?.lat, lng: pos?.lng, descriptor: d.descriptor, photo: d.photo });
       toast(type === 'in' ? 'تم تسجيل الحضور ✔' : 'تم تسجيل الانصراف ✔');
-      S.me = await api('/me'); await loadRecs(); draw();
+      [S.me] = await Promise.all([api('/me'), loadRecs()]); draw();
     });
     if (btn.isConnected) btn.innerHTML = label;
   }
