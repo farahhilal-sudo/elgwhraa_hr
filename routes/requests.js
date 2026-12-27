@@ -6,6 +6,7 @@ const { settings, tzParts } = require('../src/bootstrap');
 const { adjustmentAmount } = require('../src/pay-rates');
 const { NOW, db } = require('../src/db');
 const { getPolicyCtx, profileOf } = require('../src/payroll-engine');
+const { balances: leaveBalances, checkLeaveRequest } = require('../src/leave-balance');
 const { auth, need, wrap } = require('../src/middleware');
 const { audit, can, notify, notifyManagers, toId } = require('../src/helpers');
 const { ALL_TYPES, AMOUNT_TYPES, LEAVE_TYPES, MGR_TYPES, ON_BEHALF, REQUEST_TYPES } = require('../src/constants');
@@ -15,21 +16,20 @@ const { parseCfg } = require('../src/shared');
 /* ----- الطلبات ----- */
 // طلبات وأرصدة إجازات موظف (للموظف نفسه، وللمدير في صفحة بروفايل الموظف)
 async function leaveSummary(user) {
-  const year = tzParts().date.slice(0, 4);
-  const typeSum = async (t) => (await db.all("SELECT from_date,to_date FROM requests WHERE user_id=? AND type=? AND status='approved' AND from_date LIKE ?", user.id, t, year + '%'))
-    .reduce((s, r) => s + [...eachDay(r.from_date, r.to_date)].length, 0);
-  const [rows, used, sick, emergency, perm] = await Promise.all([
+  const [rows, perm, lb] = await Promise.all([
     db.all('SELECT * FROM requests WHERE user_id=? ORDER BY id DESC LIMIT 100', user.id),
-    typeSum('annual_leave'), typeSum('sick_leave'), typeSum('emergency_leave'),
     db.get("SELECT COALESCE(SUM(hours),0) AS h FROM requests WHERE user_id=? AND type='permission' AND status='approved' AND from_date LIKE ?", user.id, tzParts().date.slice(0, 7) + '%'),
+    leaveBalances(user),
   ]);
-  const prof = profileOf(user, await getPolicyCtx());
+  const shown = (b) => (b.unlimited ? 0 : b.total); // 0 = «بدون رصيد محدد» في الشاشات
   return {
     requests: rows,
+    // الأرصدة من «ملف الإجازة» (استحقاق + ترحيل + طوارئ) — _total شامل المرحّل، و_remaining بعد خصم المستخدم والمحجوز
     balances: {
-      annual_total: prof ? Number(prof.annual) : user.annual_leave_days, annual_used: used,
-      sick_total: prof ? Number(prof.sick) || 0 : 0, emergency_total: prof ? Number(prof.emergency) || 0 : 0,
-      sick_used: sick, emergency_used: emergency, permission_hours_month: Number(perm.h),
+      annual_total: lb.annual.total, annual_used: lb.annual.used, annual_pending: lb.annual.pending, annual_carry: lb.annual.carry, annual_remaining: lb.annual.remaining, annual_eoy: lb.annual.eoy,
+      sick_total: shown(lb.sick), sick_used: lb.sick.used, sick_remaining: lb.sick.unlimited ? null : lb.sick.remaining,
+      emergency_total: shown(lb.emergency), emergency_used: lb.emergency.used, emergency_remaining: lb.emergency.unlimited ? null : lb.emergency.remaining,
+      permission_hours_month: Number(perm.h),
     },
   };
 }
@@ -52,25 +52,10 @@ async function checkPermRules(user, from, hours) {
 }
 async function checkLeaveRules(user, type, from, to) {
   if (!LIMITED_LEAVES.includes(type)) return null;
+  // الرصيد وقواعد الطلب من ملف الإجازة (ترحيل / طوارئ / احتساب العطلات / الموعد النهائي …) — src/leave-balance.js
+  const balErr = await checkLeaveRequest(user, type, from, to);
+  if (balErr) return balErr;
   const days = [...eachDay(from, to)];
-  const pctx = await getPolicyCtx();
-  const prof = profileOf(user, pctx);
-  // من غير ملف إجازة: رصيد الإجازة السنوية من بيانات الموظف نفسه (قبل كده كان من غير حد)
-  if (!prof && type === 'annual_leave') {
-    const cap = Number(user.annual_leave_days) || 0;
-    const rows = await db.all("SELECT from_date,to_date FROM requests WHERE user_id=? AND type='annual_leave' AND status IN ('approved','pending') AND from_date LIKE ?", user.id, from.slice(0, 4) + '%');
-    const used = rows.reduce((t, r) => t + daysBetween(r.from_date, r.to_date), 0);
-    if (used + days.length > cap) return `رصيد الإجازة السنوية ${cap} يوم، المستخدم والمحجوز ${used} والمطلوب ${days.length}`;
-  }
-  if (prof) {
-    const key = { annual_leave: 'annual', sick_leave: 'sick', emergency_leave: 'emergency' }[type];
-    const cap = Number(prof[key]) || 0;
-    if (cap > 0 || key === 'annual') {
-      const rows = await db.all("SELECT from_date,to_date FROM requests WHERE user_id=? AND type=? AND status IN ('approved','pending') AND from_date LIKE ?", user.id, type, from.slice(0, 4) + '%');
-      const used = rows.reduce((s, r) => s + [...eachDay(r.from_date, r.to_date)].length, 0);
-      if (used + days.length > cap) return `رصيد ${REQUEST_TYPES[type]} في ملف «${prof.name}» ${cap} يوم، المستخدم والمحجوز ${used} والمطلوب ${days.length}`;
-    }
-  }
   const rules = (await db.all("SELECT * FROM config_items WHERE kind='holiday_limit' AND active=1")).map(parseCfg).filter((r) => !r.archived && (r.types || []).includes(type));
   for (const r of rules) {
     if (r.rule === 'max_consecutive' && days.length > r.value) return `قاعدة «${r.name}»: أقصى مدة للطلب الواحد ${r.value} يوم`;

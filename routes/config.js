@@ -126,7 +126,7 @@ function cfgPolicy(kind, d) {
       if (!isDate(d.from) || !isDate(d.to) || d.to < d.from) return 'حدد فترة المنع (من وإلى)';
     } else { d.from = ''; d.to = ''; }
   } else if (kind === 'leave_profile') {
-    d.archived = truthy(d.archived); d.carry = truthy(d.carry); d.break_paid = !(d.break_paid === false || d.break_paid === 'false' || d.break_paid === 0 || d.break_paid === '0');
+    d.archived = truthy(d.archived); d.carry = truthy(d.carry); d.is_default = truthy(d.is_default); d.break_paid = !(d.break_paid === false || d.break_paid === 'false' || d.break_paid === 0 || d.break_paid === '0');
     d.annual = Math.round(nz(d.annual, 21)); d.sick = Math.round(nz(d.sick, 0)); d.emergency = Math.round(nz(d.emergency, 0)); d.break_min = Math.round(nz(d.break_min, 0));
     if (d.annual < 0 || d.annual > 365) return 'الإجازة السنوية بين 0 و 365 يوم';
     for (const k of ['sick', 'emergency']) if (d[k] < 0 || d[k] > 365) return 'رصيد الإجازة بين 0 و 365 يوم (0 = بدون حد)';

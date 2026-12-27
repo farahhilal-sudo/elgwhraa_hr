@@ -5,7 +5,7 @@ const LW_MAP = [['annual', /اعتياد|سنوي/], ['sick', /مرض/], ['emerg
 const LW_ACCRUE = [['paid', 'إجازات مدفوعة'], ['attend', 'أيام الحضور'], ['holiday', 'عطلة'], ['official', 'عطلة رسمية'], ['absent', 'الغياب']];
 const lwType = () => ({ track: true, unit: 'days', seniority: true, basis: 'prepaid', repeat: 'yearly', amount: 15, eoy: 'bonus', add_after: 31, em_same: true, em_kind: 'prepaid', em_amount: 3, em_repeat: 'yearly',
   hold_wait: true, wait_emerg: true, r_trial: true, r_docs: true, r_count_off: false, r_edges: true, r_eos: false, r_deadline: false, r_notice: 48, accrue: LW_ACCRUE.map((x) => x[0]) });
-const lwNew = () => ({ name: '', name_en: '', hours_day: 8, hours_off: 8, hours_hol: 8, types: [], cfg: {}, annual: 21, sick: 0, emergency: 0, carry: false, brk_on: true, break_min: 60, break_paid: true,
+const lwNew = () => ({ is_default: false, name: '', name_en: '', hours_day: 8, hours_off: 8, hours_hol: 8, types: [], cfg: {}, annual: 21, sick: 0, emergency: 0, carry: false, brk_on: true, break_min: 60, break_paid: true,
   perm: { on: true, paid: { on: true, before: true, min: 30, day: 2, month: 4, who: 'both' }, unpaid: { on: true, before: true, limit: true, min: 30, day: 2, month: 4, who: 'both' } } });
 const lwGet = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
 const lwSet = (o, p, v) => { const ks = p.split('.'); const last = ks.pop(); const t = ks.reduce((a, k) => (a[k] = a[k] || {}), o); t[last] = v; };
@@ -47,6 +47,7 @@ async function openLeaveWizard(spec, it, reload) {
 
   const head = () => `<div class="pwfld"><label class="lbl">اسم الملف <em class="req">*</em></label><input data-lx="name" value="${esc(d.name)}" maxlength="120" placeholder="مثال: دوام كامل" autocomplete="off">
       ${st.en ? `<input data-lx="name_en" value="${esc(d.name_en)}" maxlength="120" placeholder="Name in English" dir="ltr" style="margin-top:8px">` : '<button type="button" class="swadd" data-en>+ أضف اسمًا بلغات متعددة</button>'}</div>
+    ${tg('is_default', 'ملف افتراضي', 'بيتطبق على أي موظف من غير ملف إجازة مربوط بيه (رصيد، طوارئ، ترحيل، قواعد الطلب)')}
     <div class="lw3">${[['hours_day', 'الساعات في اليوم'], ['hours_off', 'عدد الساعات لكل يوم عطلة'], ['hours_hol', 'عدد الساعات لكل يوم عطلة رسمية']].map(([k, l]) => fld(l, nm(k, 'ساعات', 'max="24"'))).join('')}</div>`;
 
   const pick = () => { const q = st.q.trim(); const rows = d._types.filter((x) => !q || x.name.includes(q));

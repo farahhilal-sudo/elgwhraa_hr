@@ -5,11 +5,13 @@ const { tzParts, settings } = require('./bootstrap');
 const { db } = require('./db');
 const { notify } = require('./helpers');
 const { getPolicyCtx, holidayMap, scheduleOf } = require('./payroll-engine');
+const { closeLeaveYears } = require('./leave-balance');
 
 const WINDOW = 25; // دقيقة: أكبر من فترة التشغيل (10 د) عشان التذكير ما يفوتش، وبيتبعت مرة واحدة في اليوم لكل موظف
 const tm12 = (m) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${Math.floor(m / 60) % 24 < 12 ? 'ص' : 'م'}`;
 
 async function sweepAttendance() {
+  closeLeaveYears().catch((e) => console.error('[leave] إقفال السنة:', e.message)); // مرة في اليوم: تحويل رصيد الإجازة غير المستخدم لمكافأة (لو الملف كده)
   const now = tzParts(), st = await settings(), pctx = await getPolicyCtx();
   const weekend = String(st.weekend_days || '').split(',').filter(Boolean).map(Number);
   const off = new Date(now.date + 'T00:00:00Z').getUTCDay();

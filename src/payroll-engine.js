@@ -31,12 +31,12 @@ let _pctx = { at: 0, v: null };
 const invalidatePolicyCtx = () => { _pctx = { at: 0, v: null }; };
 async function getPolicyCtx() {
   if (_pctx.v && Date.now() - _pctx.at < 5000) return _pctx.v;
-  const rows = (await db.all("SELECT * FROM config_items WHERE kind IN ('schedule','penalty_policy','overtime_policy','holiday','compensation_rule','leave_profile')")).map(parseCfg);
+  const rows = (await db.all("SELECT * FROM config_items WHERE kind IN ('schedule','penalty_policy','overtime_policy','holiday','compensation_rule','leave_profile','leave_type')")).map(parseCfg);
   const live = (k) => Object.fromEntries(rows.filter((r) => r.kind === k && r.active && !r.archived).map((r) => [String(r.id), r]));
   const list = (k) => rows.filter((r) => r.kind === k && r.active && !r.archived);
   const v = {
     schedules: rows.filter((r) => r.kind === 'schedule' && r.active), pen: live('penalty_policy'), ot: live('overtime_policy'),
-    holidays: list('holiday'), comp: list('compensation_rule'), profiles: live('leave_profile'),
+    holidays: list('holiday'), comp: list('compensation_rule'), profiles: live('leave_profile'), ltypes: live('leave_type'),
   };
   _pctx = { at: Date.now(), v };
   return v;
@@ -100,7 +100,9 @@ function compRuleFor(pctx, kinds) {
   for (const k of kinds) { const r = rules.find((x) => x.applies === k); if (r) return r; }
   return rules.find((x) => x.applies === 'both') || null;
 }
-const profileOf = (user, pctx) => (user.leave_profile_id && pctx.profiles && pctx.profiles[String(user.leave_profile_id)]) || null;
+// الملف الافتراضي: بيتطبق على أي موظف من غير ملف إجازة (علامة «ملف افتراضي» جوه الملف)
+const defaultProfile = (pctx) => Object.values((pctx && pctx.profiles) || {}).filter((p) => p.is_default === true || p.is_default === 'true' || p.is_default === 1).sort((a, b) => a.id - b.id)[0] || null;
+const profileOf = (user, pctx) => (user.leave_profile_id && pctx.profiles && pctx.profiles[String(user.leave_profile_id)]) || defaultProfile(pctx);
 
 // قيمة الإضافي: لو الوردية مربوطة بسياسة إضافي بتحكم هي (المعامل). غير كده: كل دقيقة بقيمة الدقيقة (الافتراضي 2 جنيه). لو القيمة صفر: أجر الساعة × المعامل.
 // hourlyRate هنا = أجر الساعة من المرتب الأساسي بس (من غير الحافز): دقيقة الإضافي = ضعف دقيقة الموظف (المعامل الافتراضي 2)

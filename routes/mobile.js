@@ -11,6 +11,7 @@ const { ALL_TYPES, LEAVE_TYPES } = require('../src/constants');
 const { getPolicyCtx, graceOf, holidayMap, profileOf, scheduleOf } = require('../src/payroll-engine');
 const { parseCfg } = require('../src/shared');
 const { monthRow } = require('./payroll');
+const { balances: leaveBalances } = require('../src/leave-balance');
 
 const BASE = '/api/mobile/v1';
 const USERNAME_RE = /^[\p{L}\p{N}._-]{3,30}$/u;
@@ -223,7 +224,6 @@ module.exports = function register(app) {
     send(res, { date_of_birth: u.birth_date || '', gender: u.gender || '', marital_status: u.marital_status || '', office: offices.map((o) => o.name).join('، '), department: u.department || '', job_title: u.job_title || '' });
   }));
   app.post(BASE + '/me/password', auth, via('/api/me/password', { body: (b) => ({ old_password: b.old_password || b.current_password || '', new_password: b.new_password || b.password || '' }) }));
-  // الموقع المباشر: التطبيق بيبعته في الخلفية طول الوردية
 
   /* ---------------- الجدول وتسجيل الحضور ---------------- */
   get('/schedule', authAs, wrap(async (req, res) => {
@@ -313,8 +313,9 @@ module.exports = function register(app) {
     const hours = att.reduce((t, a) => t + (a.check_out ? Math.max(0, (new Date(a.check_out) - new Date(a.work_start || a.check_in)) / 3600000) : 0), 0);
     const remote = new Set(); for (const r of mission) for (const d of eachDay(r.from_date < first ? first : r.from_date, r.to_date > last ? last : r.to_date)) remote.add(d);
     const daily = Number(row.daily_rate) || 0, penMoney = (Number(row.late_deduction) || 0) + (Number(row.absence_deduction) || 0) + (Number(row.penalties) || 0);
+    const lb = await leaveBalances(u), left = (b) => (b.unlimited ? 0 : Math.max(0, b.remaining));
     send(res, {
-      balance: { annual_leave: Math.max(0, (prof ? Number(prof.annual) : Number(u.annual_leave_days) || 0) - annualUsed), sick_leaves: Math.max(0, (prof ? Number(prof.sick) || 0 : 0) - sickUsed), permissions: r2(perm.h) },
+      balance: { annual_leave: Math.max(0, lb.annual.remaining), sick_leaves: left(lb.sick), emergency_leave: left(lb.emergency), permissions: r2(perm.h) },
       statistics: { hours_worked: r2(hours), absent_days: row.absent_days || 0, remote_days: remote.size, penalties: daily ? r2(penMoney / daily) : 0, attended_days: att.length },
     });
   }));

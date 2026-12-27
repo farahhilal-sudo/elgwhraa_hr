@@ -9,6 +9,7 @@ const { REQUEST_TYPES } = require('../src/constants');
 const { dashData, dashRange, dashUsers, isWeekendDay } = require('../src/dash-data');
 const { getPolicyCtx, getTiers, holidayMap, policiesFor, profileOf, scheduleFacts } = require('../src/payroll-engine');
 const { absentDay, occurrences, partialDay, presentDay } = require('../src/penalty-rules');
+const { balances: leaveBalances } = require('../src/leave-balance');
 const { userRates } = require('../src/pay-rates');
 
 module.exports = function register(app) {
@@ -125,7 +126,7 @@ app.get('/api/att/balance', auth, need('attendance.view_all'), wrap(async (req, 
   const reqs = (await db.all("SELECT * FROM requests WHERE status='approved' AND type IN ('annual_leave','sick_leave','emergency_leave') AND from_date LIKE ? ORDER BY from_date", year + '%')).filter((r) => ids.has(r.user_id));
   const rows = [];
   for (const u of users) {
-    const prof = profileOf(u, pctx), open = prof && Number.isFinite(Number(prof.annual)) ? Number(prof.annual) : u.annual_leave_days;
+    const lb = (await leaveBalances(u, `${year}-12-31`)).annual, open = lb.full + lb.carry; // الرصيد السنوي + المرحّل من السنة اللي فاتت
     let bal = open;
     rows.push({ user_id: u.id, user_name: u.name, date: `${year}-01-01`, type: 'رصيد افتتاحي', days: open, change: open, balance: bal });
     for (const r of reqs.filter((x) => x.user_id === u.id)) {

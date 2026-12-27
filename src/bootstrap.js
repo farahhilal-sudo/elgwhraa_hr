@@ -22,6 +22,7 @@ const putSetting = (k, v) => db.run('INSERT INTO settings(key,value) VALUES(?,?)
 // إنشاء/تحديث الجداول في أي قاعدة (الأساسية أو الاحتياطية)
 async function applySchema(pool) {
   await pool.query(SCHEMA);
+  await pool.query('CREATE TABLE IF NOT EXISTS leave_year_close (user_id INTEGER NOT NULL, year INTEGER NOT NULL, key TEXT NOT NULL, days DOUBLE PRECISION DEFAULT 0, amount DOUBLE PRECISION DEFAULT 0, created_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY (user_id, year, key))');
   // قواعد البيانات القديمة: نسمح بنوع "جزاء" في البنود الإضافية
   await pool.query('ALTER TABLE adjustments DROP CONSTRAINT IF EXISTS adjustments_kind_check');
   await pool.query("ALTER TABLE adjustments ADD CONSTRAINT adjustments_kind_check CHECK (kind IN ('deduction','bonus','penalty'))");
@@ -32,6 +33,8 @@ async function applySchema(pool) {
   await pool.query('ALTER TABLE penalty_flags ADD COLUMN IF NOT EXISTS ov_unit TEXT');
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT');
   // مرة واحدة: أساس الجزاءات بحد أقصى 3000 زي موارد (أساسي 4000 ← الجزاء على 3000). لو اتضبط يدوي بعد كده بيفضل زي ما هو
+  // مرة واحدة: بداية احتساب ترحيل/تحويل أرصدة الإجازات = السنة الجاية (بيانات السنة الحالية ممكن تكون ناقصة فمنرحّلهاش ولا نحوّلها تلقائي)
+  if (!(await pool.query("SELECT 1 FROM settings WHERE key='leave_start_year'")).rowCount) await pool.query("INSERT INTO settings(key,value) VALUES('leave_start_year',$1) ON CONFLICT(key) DO NOTHING", [String(new Date().getUTCFullYear() + 1)]);
   if (!(await pool.query("SELECT 1 FROM settings WHERE key='mig_penalty_cap_3000'")).rowCount) {
     await pool.query("INSERT INTO settings(key,value) VALUES('penalty_base_cap','3000') ON CONFLICT(key) DO UPDATE SET value='3000' WHERE settings.value IN ('0','')");
     await pool.query("INSERT INTO settings(key,value) VALUES('mig_penalty_cap_3000','1') ON CONFLICT(key) DO NOTHING");
