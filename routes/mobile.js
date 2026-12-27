@@ -12,6 +12,7 @@ const { getPolicyCtx, graceOf, holidayMap, profileOf, scheduleOf } = require('..
 const { parseCfg } = require('../src/shared');
 const { monthRow } = require('./payroll');
 const { balances: leaveBalances } = require('../src/leave-balance');
+const { loanState } = require('../src/loans');
 
 const BASE = '/api/mobile/v1';
 const USERNAME_RE = /^[\p{L}\p{N}._-]{3,30}$/u;
@@ -323,7 +324,7 @@ module.exports = function register(app) {
   /* ---------------- الطلبات ---------------- */
   get('/requests', authAs, wrap(async (req, res) => {
     const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : null;
-    const rows = await db.all(`SELECT * FROM requests WHERE user_id=? AND type NOT IN ('expense','loan') ${status ? 'AND status=?' : ''} ORDER BY id DESC LIMIT 200`, ...(status ? [req.user.id, status] : [req.user.id]));
+    const rows = await db.all(`SELECT * FROM requests WHERE user_id=? AND type <> 'expense' ${status ? 'AND status=?' : ''} ORDER BY id DESC LIMIT 200`, ...(status ? [req.user.id, status] : [req.user.id]));
     send(res, rows.map((r) => ({ id: r.id, title: ALL_TYPES[r.type] || r.type, status: statusOf(r.status), date: r.from_date })));
   }));
   app.post(BASE + '/requests', auth, via('/api/requests', {
@@ -343,6 +344,37 @@ module.exports = function register(app) {
   }));
   app.post(BASE + '/claims', auth, via('/api/requests', {
     body: (b) => { const date = d10(b.incurred_at || b.date); return { type: 'expense', from_date: date, to_date: date, amount: Number(b.amount) || 0, reason: String(b.reason || ''), meta: {} }; },
+    out: (p) => ({ id: p.id }),
+  }));
+
+  /* ---------------- القروض ---------------- */
+  get('/loans', auth, wrap(async (req, res) => {
+    const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : null;
+    const today = tzParts().date;
+    const reqs = await db.all(`SELECT * FROM requests WHERE user_id=? AND type='loan' ${status ? 'AND status=?' : ''} ORDER BY id DESC LIMIT 200`, ...(status ? [req.user.id, status] : [req.user.id]));
+    const loans = await db.all('SELECT * FROM loans WHERE user_id=? ORDER BY id DESC LIMIT 200', req.user.id);
+    const byReq = new Map(loans.filter((l) => l.request_id).map((l) => [Number(l.request_id), l]));
+    const item = (id, loan, base) => {
+      if (!loan) return { id, ...base };
+      const s = loanState(loan, today);
+      return { id, ...base, amount: Number(loan.amount) || 0, installments: Number(loan.installments) || 1, paid: s.paid, remaining: s.remaining };
+    };
+    const out = reqs.map((r) => {
+      let meta = {};
+      try { meta = JSON.parse(r.meta || '{}') || {}; } catch (e) { /* meta تالفة */ }
+      return item(r.id, byReq.get(Number(r.id)), { amount: Number(r.amount) || 0, installments: Math.max(1, parseInt(meta.installments, 10) || 1), status: statusOf(r.status), date: r.from_date, reason: r.reason || '' });
+    });
+    // القروض اللي المدير أضافها بنفسه من الموقع (من غير طلب) بتظهر مع المعتمدة
+    if (!status || status === 'approved') {
+      for (const l of loans.filter((x) => !x.request_id)) out.push(item(-l.id, l, { status: 'approved', date: l.disbursed_on, reason: l.name || '' }));
+    }
+    send(res, out);
+  }));
+  app.post(BASE + '/loans', auth, via('/api/requests', {
+    body: (b) => {
+      const date = tzParts().date, installments = Math.min(60, Math.max(1, parseInt(b.installments, 10) || 1));
+      return { type: 'loan', from_date: date, to_date: date, amount: Number(b.amount) || 0, reason: String(b.reason || ''), meta: { installments } };
+    },
     out: (p) => ({ id: p.id }),
   }));
 
