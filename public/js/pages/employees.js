@@ -295,7 +295,7 @@ PAGES.employees = async (view) => {
         let recs = [], sm = null;
         try { [recs, sm] = await Promise.all([api(`/attendance?user_id=${u.id}&from=${from}&to=${to}`), getSum()]); } catch (e) { $('#alogList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
         const by = Object.fromEntries(recs.map((x) => [x.date, x])), leave = new Set();
-        (sm.requests || []).filter((x) => x.status === 'approved' && ['annual_leave', 'sick_leave', 'emergency_leave', 'work_mission'].includes(x.type)).forEach((x) => { for (let d = x.from_date; d <= x.to_date; d = addDays(d, 1)) leave.add(d); });
+        (sm.requests || []).filter((x) => x.status === 'approved' && LEAVE_KINDS.includes(x.type)).forEach((x) => { for (let d = x.from_date; d <= x.to_date; d = addDays(d, 1)) leave.add(d); });
         list = [];
         for (let d = to; d >= from; d = addDays(d, -1)) {
           const w = new Date(d + 'T00:00:00Z').getUTCDay(), a = by[d];

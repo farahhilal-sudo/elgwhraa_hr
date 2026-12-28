@@ -112,12 +112,22 @@ ATT_VIEWS.att_penalties = async (body) => {
     $('#addf', body).onclick = (e) => popMenu(e.currentTarget, Object.entries(EXT).filter(([k]) => !f.extra.includes(k)).map(([k, v]) => ({ ic: 'filter', t: v[0], fn: () => { f.extra.push(k); paintFilters(); paintTable(); } })));
     $('#bapply', body).onclick = () => bulk(true); $('#bunapply', body).onclick = () => bulk(false);
     $('#reset', body).onclick = () => { S.penf = null; attPage(body.parentElement, 'att_penalties'); };
-    $('#pexp', body).onclick = () => csv('penalties.csv', [['الموظف', 'التاريخ', 'السبب', 'القيمة', 'الوحدة', 'من', 'مُطبَّق'], ...filtered().map((r) => [r.user_name, r.date, r.reason, r.value, r.unit, r.from, r.applied ? 'نعم' : 'لا'])]);
+    $('#pexp', body).onclick = () => exportPenalties(filtered().filter((r) => f.applied === '0' || r.applied));
     $('#tsv', body).onclick = () => { const n = prompt('اسم القالب'); if (!n) return; const { tpl, ...rest } = f; run(null, async () => { const r = await api('/config/att_template', 'POST', { name: n, filters: JSON.stringify(rest) }); tpls.push({ id: r.id, name: n, filters: JSON.stringify(rest) }); f.tpl = String(r.id); toast('تم حفظ القالب'); paintFilters(); }); };
   };
   body.innerHTML = '<div class="efil" id="pfil"></div><div id="ptab"></div>';
   paintFilters(); await load();
 };
+
+/* تقرير الجزاءات Excel (التصميم المعتمد): الموظف / التاريخ / القيمة / السبب */
+const fmtPenValue = (v, u) => `${v} ${v === 1 ? u.replace(/s$/, '') : u}`;
+function exportPenalties(list) {
+  const unit = { 'الأيام': 'days', 'الساعات': 'hours', 'الدقائق': 'minutes', 'جنيه': 'EGP' };
+  const rows = [...list].sort((a, b) => a.user_name.localeCompare(b.user_name, 'ar') || b.date.localeCompare(a.date))
+    .map((r) => [r.user_name, 'D' + r.date, fmtPenValue(Math.round(Number(r.value) * 100) / 100, unit[r.unit] || r.unit), r.reason]);
+  if (!rows.length) return toast('لا توجد جزاءات للتصدير', true);
+  XL.download(`Penalty_report_${attStamp()}.xlsx`, { noTitle: true, banded: true, sheet: 'Worksheet', headers: ['الموظف', 'التاريخ', 'القيمة', 'السبب'], widths: [22.02, 13.71, 12.04, 17.74], rows });
+}
 
 /* التكليفات / قواعد المهام / الورديات المفتوحة (قوائم بتتخزن) */
 ATT_VIEWS.att_assign = async (body) => {

@@ -46,9 +46,9 @@ PAGES.payroll = async (view) => {
     const earned = (r) => round2c(r.accrued_basic + r.accrued_allowances);
     const penAll = (r) => round2c((r.late_deduction || 0) + (r.absence_deduction || 0) + (r.penalties || 0));
     const mk = (r, k) => (r.manual_social === undefined ? (k === 'other' ? r.manual_deductions : 0) : r['manual_' + k]) || 0;
-    const otherAmt = (r) => round2c(mk(r, 'other') + (r.loan_deduction || 0));
+    const otherAmt = (r) => round2c(mk(r, 'other') + (r.loan_deduction || 0) + (r.unpaid_deduction || 0));
     const canAdj = (r) => has('payroll.manage') && !r.paid;
-    const pen = (r, cat) => `${money(cat === 'other' ? otherAmt(r) : mk(r, cat))}${cat === 'other' && r.loan_deduction > 0 ? info('lo', r) : ''}${canAdj(r) ? ` <button type="button" class="pencil noprint" data-cat="${cat}:${r.user_id}" title="إضافة خصم" aria-label="إضافة خصم">${ico('edit')}</button>` : ''}`;
+    const pen = (r, cat) => `${money(cat === 'other' ? otherAmt(r) : mk(r, cat))}${cat === 'other' && otherAmt(r) > 0 ? info('oth', r) : ''}${canAdj(r) ? ` <button type="button" class="pencil noprint" data-cat="${cat}:${r.user_id}" title="إضافة خصم" aria-label="إضافة خصم">${ico('edit')}</button>` : ''}`;
     const cols = [
       ['الأساسي', 'tb', (r) => money(r.accrued_basic), () => money(tot('accrued_basic'))],
       ['البدلات', 'tb', (r) => money(r.accrued_allowances), () => money(tot('accrued_allowances')), (r) => `${money(r.accrued_allowances)}${r.allowances > 0 ? info('al', r) : ''}`],
@@ -92,7 +92,7 @@ PAGES.payroll = async (view) => {
       if (k === 'pen') return penModal(r, data.month, load);
       if (k === 'ot') return otModal(r, data.month);
       if (k === 'bo') return bonusModal(r, data.month);
-      if (k === 'lo') return modal(`<h3>أقساط القروض</h3><p class="muted small" style="margin:0 0 10px"><b>${esc(r.name)}</b> · بتتخصم آخر يوم في الشهر</p><div class="tablewrap"><table class="ptinfo"><tr><th>القرض</th><th>القسط</th><th>تاريخ الاستحقاق</th><th>المبلغ</th></tr>${(r.loan_items || []).map((x) => `<tr><td>${esc(x.name)}</td><td>${x.n} من ${x.of}</td><td dir="ltr">${x.due}</td><td>${money(x.amount)}</td></tr>`).join('')}<tr class="tot"><td colspan="3">الإجمالي</td><td>${money(r.loan_deduction)}</td></tr></table></div><div class="actions" style="margin-top:12px"><button class="btn alt" data-close>إغلاق</button></div>`);
+      if (k === 'oth') return otherModal(r, data.month);
       const head = `<h3>${k === 'pen' ? 'الجزاءات' : 'البدلات'}</h3><p class="muted small" style="margin:0 0 10px"><b>${esc(r.name)}</b> · ${MONTHS_AR[Number(mm) - 1]} ${yy}</p>`;
       let body;
       if (k === 'pen') {
@@ -119,7 +119,7 @@ PAGES.payroll = async (view) => {
       { g: 'إضافة', k: 'allow', l: 'البدلات', v: (r) => r.accrued_allowances }, { g: 'إضافة', k: 'bonus', l: 'العلاوات', v: (r) => r.bonuses },
       { g: 'إضافة', k: 'ot', l: 'الوقت الإضافي', v: (r) => r.overtime_pay }, { g: 'إضافة', k: 'comp', l: 'غير ذلك (تعويضات)', v: (r) => r.compensation_pay || 0 }, { g: 'إضافة', k: 'gross', l: 'الإجمالي', v: (r) => r.gross },
       { g: 'الخصومات', k: 'pen', l: 'الجزاءات', v: (r) => penAll(r) }, { g: 'الخصومات', k: 'late', l: 'خصم التأخير', v: (r) => r.late_deduction || 0 }, { g: 'الخصومات', k: 'abs', l: 'خصم الغياب', v: (r) => r.absence_deduction || 0 },
-      { g: 'الخصومات', k: 'soc', l: 'اجتماعي', v: (r) => mk(r, 'social') }, { g: 'الخصومات', k: 'med', l: 'طبي', v: (r) => mk(r, 'medical') }, { g: 'الخصومات', k: 'tax', l: 'الضرائب', v: (r) => mk(r, 'tax') }, { g: 'الخصومات', k: 'oth', l: 'أخرى', v: (r) => mk(r, 'other') }, { g: 'الخصومات', k: 'ded', l: 'إجمالي الخصومات', v: (r) => r.total_deductions },
+      { g: 'الخصومات', k: 'soc', l: 'اجتماعي', v: (r) => mk(r, 'social') }, { g: 'الخصومات', k: 'med', l: 'طبي', v: (r) => mk(r, 'medical') }, { g: 'الخصومات', k: 'tax', l: 'الضرائب', v: (r) => mk(r, 'tax') }, { g: 'الخصومات', k: 'oth', l: 'أخرى', v: (r) => round2c(mk(r, 'other') + (r.unpaid_deduction || 0)) }, { g: 'الخصومات', k: 'ded', l: 'إجمالي الخصومات', v: (r) => r.total_deductions },
       { k: 'loans', l: 'قروض', v: (r) => r.loan_remaining || 0, on: 1 }, { k: 'inst', l: 'أقساط', v: (r) => r.loan_deduction || 0, on: 1 },
       { k: 'net', l: 'صافي المرتب', v: (r) => r.net, on: 1 }, { k: 'st', l: 'الحالة', v: (r) => (r.paid ? 'مدفوع' : r.locked ? 'مقفول' : 'غير مدفوع') },
     ];
@@ -246,6 +246,22 @@ function otModal(r, month) {
     <div class="pmbody"><table class="pmt"><thead><tr><th>اليوم</th><th>الفترة الزمنية</th><th>الوقت الإضافي المستحق الدفع</th><th>المبلغ</th><th>قُبل بواسطة</th><th>يُدفع للموظف في</th><th>المرتبات</th></tr></thead><tbody>
     ${L.map((x) => `<tr><td dir="ltr">${dm(x.date)}</td><td dir="ltr">M ${x.minutes}</td><td dir="ltr">M ${x.pay_minutes}</td><td>${money(x.amount)}</td><td>${esc(x.by || '—')}</td><td dir="ltr">${dm(x.pay_date)}</td><td dir="ltr">${dm(x.pay_date)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا توجد تفاصيل</td></tr>'}
     </tbody></table></div><div class="pmfoot"><span class="muted">إجمالي الوقت الإضافي</span><b>${money(r.overtime_pay)}</b></div>`);
+  o.querySelector('.modal').classList.add('pmodal');
+}
+/* تفاصيل خانة «أخرى» (علامة !): أقساط القروض + الخصومات اليدوية + الإجازات والأذونات بدون مرتب */
+function otherModal(r, month) {
+  const dm = (d) => (d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` : '—');
+  const L = [
+    ...(r.loan_items || []).map((x) => ['قسط قرض', `${x.name} (${x.n} من ${x.of})`, x.due, x.amount]),
+    ...(r.adjustments || []).filter((a) => a.kind === 'deduction' && !['social', 'medical', 'tax'].includes(a.category)).map((a) => ['خصم', a.reason || '—', String(a.created_at || '').slice(0, 10), a.amount]),
+  ];
+  if (r.unpaid_deduction > 0) L.push(['بدون مرتب', `إجازة ${r.unpaid_leave_days || 0} يوم · إذن ${r.unpaid_permission_hours || 0} ساعة`, '', r.unpaid_deduction]);
+  const total = L.reduce((t, x) => t + x[3], 0);
+  const o = modal(`<div class="pmh"><h3>أخرى</h3><button class="pmx" data-close aria-label="إغلاق">✕</button></div>
+    <div class="pmname"><b>${esc(r.name)}</b><span dir="ltr">${month}</span></div>
+    <div class="pmbody"><table class="pmt"><thead><tr><th>البند</th><th>التفاصيل</th><th>التاريخ</th><th>المبلغ</th></tr></thead><tbody>
+    ${L.map(([k, d, at, v]) => `<tr><td>${k}</td><td>${esc(d)}</td><td dir="ltr">${dm(at)}</td><td>${money(v)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">لا توجد بنود</td></tr>'}
+    </tbody></table></div><div class="pmfoot"><span class="muted">الإجمالي</span><b>${money(total)}</b></div>`);
   o.querySelector('.modal').classList.add('pmodal');
 }
 /* تفاصيل العلاوات (علامة ! جنب العلاوات) */

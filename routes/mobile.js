@@ -324,7 +324,7 @@ module.exports = function register(app) {
   /* ---------------- الطلبات ---------------- */
   get('/requests', authAs, wrap(async (req, res) => {
     const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : null;
-    const rows = await db.all(`SELECT * FROM requests WHERE user_id=? AND type <> 'expense' ${status ? 'AND status=?' : ''} ORDER BY id DESC LIMIT 200`, ...(status ? [req.user.id, status] : [req.user.id]));
+    const rows = await db.all(`SELECT * FROM requests WHERE user_id=? AND type NOT IN ('expense','day_off','day_holiday') ${status ? 'AND status=?' : ''} ORDER BY id DESC LIMIT 200`, ...(status ? [req.user.id, status] : [req.user.id]));
     send(res, rows.map((r) => ({ id: r.id, title: ALL_TYPES[r.type] || r.type, status: statusOf(r.status), date: r.from_date })));
   }));
   app.post(BASE + '/requests', auth, via('/api/requests', {

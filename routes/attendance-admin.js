@@ -4,13 +4,51 @@ const { isDate, isHHMM, toMin, workStartIso, zonedToUtc } = require('../lib/util
 const { auth, need, wrap } = require('../src/middleware');
 const { settings, tzParts } = require('../src/bootstrap');
 const { audit, toId } = require('../src/helpers');
-const { db } = require('../src/db');
+const { db, NOW } = require('../src/db');
+const { LEAVE_TYPES } = require('../src/constants');
 const { getPolicyCtx, graceOf, scheduleOf, syncAutoOvertime } = require('../src/payroll-engine');
 
 
 // نهاية الوردية الفعلية: بتتأخر بقدر التأخير (الوردية جوه اليوم بس)
 const endOf = (u, late) => Math.min(1439, toMin(u.shift_end) + (toMin(u.shift_end) > toMin(u.shift_start) ? Number(late) || 0 : 0));
 module.exports = function register(app) {
+
+/* ----- تعديل حالة يوم: إجازة / عطلة / غياب (الإجازة بتتسجل كطلب يوم واحد موافَق عليه) ----- */
+const DAY_LEAVES = ['annual_leave', 'emergency_leave', 'sick_leave', 'unpaid_leave'];
+const leavesOn = async (uid, date) => (await db.all("SELECT * FROM requests WHERE user_id=? AND status='approved' AND from_date<=? AND to_date>=? ORDER BY id DESC", uid, date, date))
+  .filter((r) => LEAVE_TYPES.includes(r.type));
+// بيلغي إجازات اليوم الواحد بس (الإجازة اللي على كذا يوم بتتعدّل من الطلبات)
+async function clearDayLeaves(uid, date) {
+  for (const r of await leavesOn(uid, date)) {
+    if (r.from_date !== r.to_date) continue;
+    let meta = {}; try { meta = JSON.parse(r.meta || '{}') || {}; } catch { /* تجاهل */ }
+    if (meta.day_edit) await db.run('DELETE FROM requests WHERE id=?', r.id);
+    else await db.run("UPDATE requests SET status='rejected', decision_note=? WHERE id=?", 'اتلغت من تعديل الحضور', r.id);
+  }
+}
+app.get('/api/attendance/day-status', auth, need('attendance.edit'), wrap(async (req, res) => {
+  const uid = toId(req.query.user_id);
+  if (!uid || !isDate(req.query.date)) return res.status(400).json({ error: 'بيانات غير صحيحة' });
+  const r = (await leavesOn(uid, req.query.date))[0];
+  res.json({ type: r ? r.type : null });
+}));
+app.post('/api/attendance/day-status', auth, need('attendance.edit'), wrap(async (req, res) => {
+  const { user_id, date, status, leave_type, note = '' } = req.body || {};
+  const uid = toId(user_id), u = uid && await db.get('SELECT * FROM users WHERE id=?', uid);
+  const type = status === 'leave' ? (DAY_LEAVES.includes(leave_type) ? leave_type : null) : { off: 'day_off', holiday: 'day_holiday', absent: '' }[status];
+  if (!u || !isDate(date) || type === null || type === undefined) return res.status(400).json({ error: 'بيانات غير صحيحة' });
+  const long = (await leavesOn(u.id, date)).find((r) => r.from_date !== r.to_date);
+  if (long) return res.status(409).json({ error: `اليوم ده ضمن إجازة من ${long.from_date} إلى ${long.to_date}، عدّلها من الطلبات` });
+  await clearDayLeaves(u.id, date);
+  const rec = await db.get('SELECT id FROM attendance WHERE user_id=? AND date=?', u.id, date);
+  if (rec) { await db.run('DELETE FROM attendance WHERE id=?', rec.id); await syncAutoOvertime(u, date, null, await settings()); }
+  if (type) {
+    await db.run(`INSERT INTO requests(user_id,type,from_date,to_date,reason,status,meta,created_by,decided_by,decided_at) VALUES(?,?,?,?,?,'approved',?,?,?,${NOW})`,
+      u.id, type, date, date, String(note || 'تعديل من سجل الحضور').slice(0, 200), JSON.stringify({ day_edit: 1 }), req.user.id, req.user.id);
+  }
+  await audit(req, 'attendance.day_status', `${u.name} ${date}`, type || 'absent');
+  res.json({ ok: true });
+}));
 
 /* ----- سجل الحضور للجميع ----- */
 app.get('/api/attendance', auth, need('attendance.view_all'), wrap(async (req, res) => {
@@ -38,6 +76,7 @@ app.post('/api/attendance', auth, need('attendance.edit'), wrap(async (req, res)
   await db.run(`INSERT INTO attendance(user_id,date,check_in,check_out,late_minutes,early_minutes,note,edited_by,work_start) VALUES(?,?,?,?,?,?,?,?,?)
     ON CONFLICT(user_id,date) DO UPDATE SET work_start=excluded.work_start, check_in=excluded.check_in, check_out=excluded.check_out, late_minutes=excluded.late_minutes, early_minutes=excluded.early_minutes, note=excluded.note, edited_by=excluded.edited_by`,
     u.id, date, ci, co, late, early, String(note).slice(0, 200), req.user.id, ci ? workStartIso(ci, date, u.shift_start, tz) : null);
+  if (check_in) await clearDayLeaves(u.id, date);
   await syncAutoOvertime(u, date, check_out ? toMin(check_out) : null, await settings());
   await audit(req, 'attendance.edit', `${u.name} ${date}`, `in=${check_in || '-'} out=${check_out || '-'}`);
   res.json({ ok: true });

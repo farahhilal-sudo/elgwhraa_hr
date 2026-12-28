@@ -26,7 +26,8 @@ const REQUEST_TYPES = {
   shift_change: 'تغيير وردية',
   attendance_edit: 'طلب تعديل حضور',
 };
-const LEAVE_TYPES = ['annual_leave', 'sick_leave', 'emergency_leave', 'work_mission', 'unpaid_leave'];
+// day_off / day_holiday: عطلة لموظف في يوم معيّن من شاشة تعديل الحضور (مش نوع طلب بيتقدّم) — مدفوعة ومن غير خصم
+const LEAVE_TYPES = ['annual_leave', 'sick_leave', 'emergency_leave', 'work_mission', 'unpaid_leave', 'day_off', 'day_holiday'];
 // أنواع إضافية بيقدمها الموظف نفسه
 Object.assign(REQUEST_TYPES, { unpaid_leave: 'إجازة بدون مرتب', unpaid_permission: 'إذن بدون مرتب', ignore_exception: 'تجاهل استثناء', expense: 'مطالبة نفقات', loan: 'قرض', shift_swap: 'تبادل ورديات', leave_swap: 'تبادل إجازات' });
 // أنواع بيبدأها المدير/الموارد البشرية (محتاجة صلاحية requests.approve) وليها أثر لما تتقبل

@@ -238,7 +238,7 @@ PAGES.a_payroll = async (view) => {
   try { h = await api('/payroll/mine/history?year=' + year); } catch (e) { view.innerHTML = xEmpty(e.message); return; }
   const rows = h.rows.filter((r) => r.paid || r.month < nowM), open = S.popen = S.popen || {};
   const L = [['Basic Salary', 'accrued_basic'], ['Allowances', 'accrued_allowances'], ['Overtime', 'overtime_pay'], ['Bonuses', 'bonuses'], ['Compensation', 'compensation_pay'],
-    ['Late Deduction', 'late_deduction', 1], ['Absence Deduction', 'absence_deduction', 1], ['Penalties', 'penalties', 1], ['Deductions', 'manual_deductions', 1], ['Loan Installment', 'loan_deduction', 1], ['Total Deductions', 'total_deductions', 1]];
+    ['Late Deduction', 'late_deduction', 1], ['Absence Deduction', 'absence_deduction', 1], ['Penalties', 'penalties', 1], ['Deductions', 'manual_deductions', 1], ['Loan Installment', 'loan_deduction', 1], ['Unpaid Leave', 'unpaid_deduction', 1], ['Total Deductions', 'total_deductions', 1]];
   view.innerHTML = `${years.length > 1 ? `<div class="xyear"><select id="py">${years.map((y) => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>` : ''}
     <div class="xlist">${rows.length ? rows.map((r) => `<div class="card xpay ${open[r.month] ? 'open' : ''}" data-m="${r.month}"><div class="xpt"><div><div class="xpn"><b>${t('{m} payroll', { m: mName(r.month + '-01') })}</b><span class="xps ${r.paid ? 'ok' : 'warn'}">${t(r.paid ? 'Paid' : 'Pending')}</span></div><div class="xpm">${Number(r.net).toFixed(2)}</div></div>
       <button class="xchv" aria-label="${t('Details')}">${fi('chev_dn')}</button></div>

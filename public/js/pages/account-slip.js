@@ -22,7 +22,7 @@ function slipHtml(m) {
     ${L('المكافآت', gbp(m.bonuses))}${L(`وقت إضافي <small class="muted">(${m.overtime_hours} س)</small>`, gbp(m.overtime_pay))}${m.compensation_pay ? L('تعويض العمل في العطلات', gbp(m.compensation_pay)) : ''}
     <div class="slsec">الاستقطاعات</div>
     ${L(`خصم التأخير <small class="muted">(${m.late_days} يوم${m.early_minutes ? ' + انصراف مبكر ' + m.early_minutes + ' د' : ''})</small>`, `(${gbp(m.late_deduction)})`, 'neg')}${L(`خصم الغياب <small class="muted">(${m.absent_days} يوم)</small>`, `(${gbp(m.absence_deduction)})`, 'neg')}
-    ${L('الجزاءات', `(${gbp(m.penalties)})`, 'neg')}${L('خصومات أخرى', `(${gbp(m.manual_deductions)})`, 'neg')}${L('إجمالي الخصومات', gbp(m.total_deductions), 'tot')}
+    ${L('الجزاءات', `(${gbp(m.penalties)})`, 'neg')}${L('خصومات أخرى', `(${gbp(m.manual_deductions)})`, 'neg')}${m.loan_deduction ? L('قسط القرض', `(${gbp(m.loan_deduction)})`, 'neg') : ''}${m.unpaid_deduction ? L('إجازات وأذونات بدون مرتب', `(${gbp(m.unpaid_deduction)})`, 'neg') : ''}${L('إجمالي الخصومات', gbp(m.total_deductions), 'tot')}
     <div class="slnet"><span>صافي المرتب</span><b>${gbp(m.net)}</b></div>
     <div class="muted small" style="margin-top:10px">أيام العمل ${m.work_days} · حضور ${m.present_days} · غياب ${m.absent_days} · إجازات ${m.leave_days} · تأخير ${m.late_days} يوم (${m.late_minutes} د)</div>
     ${m.adjustments && m.adjustments.length ? `<div class="slsec">البنود الإضافية</div>${m.adjustments.map((a) => { const t = ADJ[a.kind] || ADJ.deduction; return L(`${t[0]}: ${esc(a.reason || '—')}`, gbp(a.amount), t[1]); }).join('')}` : ''}</div>`;
@@ -33,7 +33,7 @@ function slipPdfHtml(m, i = 1, n = 1) {
   const earned = (m.accrued_basic || 0) + (m.accrued_allowances || 0);
   const ded = [
     ['خصم التأخير', m.late_deduction], ['خصم الغياب', m.absence_deduction],
-    ['الجزاءات', m.penalties], ['خصومات أخرى', m.manual_deductions], ['قسط القرض', m.loan_deduction],
+    ['الجزاءات', m.penalties], ['خصومات أخرى', m.manual_deductions], ['قسط القرض', m.loan_deduction], ['إجازات وأذونات بدون مرتب', m.unpaid_deduction],
   ].filter(([, v]) => Number(v) > 0).map(([k, v]) => r(k, gbp(v))).join('');
   return `
   <div class="pg${i === n ? ' last' : ''}">

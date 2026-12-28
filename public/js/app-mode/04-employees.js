@@ -80,7 +80,7 @@ function empMobileUI(c) {
     drawList();
     recs = {};
     if (has('attendance.view_all')) { try { (await api(`/attendance?from=${E.day}&to=${E.day}`)).forEach((r) => { recs[r.user_id] = r; }); } catch { /* مفيش صلاحية */ } }
-    if (!leaves.length && has('requests.view_all')) { try { leaves = (await api('/requests?status=approved')).filter((r) => ['annual_leave', 'sick_leave', 'emergency_leave', 'work_mission'].includes(r.type)); } catch { /* تجاهل */ } }
+    if (!leaves.length && has('requests.view_all')) { try { leaves = (await api('/requests?status=approved')).filter((r) => LEAVE_KINDS.includes(r.type)); } catch { /* تجاهل */ } }
     if ($('#mlist', body)) drawList();
   };
   body.innerHTML = `<div class="msearch" ${E.find ? '' : 'hidden'}>${fi('search')}<input id="mq" placeholder="ابحث بالاسم أو الوظيفة أو الهاتف" value="${esc(f.q)}" autocomplete="off"></div>

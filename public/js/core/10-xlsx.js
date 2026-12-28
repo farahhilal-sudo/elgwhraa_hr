@@ -23,14 +23,15 @@ const XL = (() => {
   const x = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
   const colName = (i) => String.fromCharCode(65 + i);
   const serial = (d) => Math.round(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86400000) + 25569;
-  const cell = (r, c, v, s) => /^D\d{4}-\d\d-\d\d$/.test(v) ? `<c r="${colName(c)}${r}" s="5"><v>${serial(v.slice(1))}</v></c>` : `<c r="${colName(c)}${r}" s="${s}"${typeof v === 'number' ? '' : ' t="inlineStr"'}>${v === null || v === '' || v === undefined ? '' : typeof v === 'number' ? `<v>${v}</v>` : `<is><t xml:space="preserve">${x(v)}</t></is>`}</c>`;
+  const cell = (r, c, v, s) => /^D\d{4}-\d\d-\d\d$/.test(v) ? `<c r="${colName(c)}${r}" s="${s === 6 ? 7 : 5}"><v>${serial(v.slice(1))}</v></c>` : `<c r="${colName(c)}${r}" s="${s}"${typeof v === 'number' ? '' : ' t="inlineStr"'}>${v === null || v === '' || v === undefined ? '' : typeof v === 'number' ? `<v>${v}</v>` : `<is><t xml:space="preserve">${x(v)}</t></is>`}</c>`;
   /* opts: { title, headers[], rows[][], widths[], sheet } */
   function build(opts) {
     const n = opts.headers.length, last = colName(n - 1), nt = !!opts.noTitle, hr = nt ? 1 : 2, total = opts.rows.length + hr, hs = opts.plain ? 4 : 2, bs = opts.plain ? 0 : 3, nd = (v) => (v === undefined || v === '' ? '-' : v);
     let sd = nt ? '' : `<row r="1">${opts.headers.map((_, i) => cell(1, i, i === 0 ? opts.title : '', 1)).join('')}</row>`;
     sd += `<row r="${hr}" ht="37.5" customHeight="1">${opts.headers.map((h, i) => cell(hr, i, h, hs)).join('')}</row>`;
-    opts.rows.forEach((r, ri) => { sd += `<row r="${ri + hr + 1}">${opts.headers.map((_, i) => cell(ri + hr + 1, i, nd(r[i]), bs)).join('')}</row>`; });
-    const pane = opts.plain ? '' : `<pane xSplit="1" ySplit="${hr}" topLeftCell="B${hr + 1}" activePane="bottomRight" state="frozen"/><selection pane="topRight"/><selection pane="bottomLeft"/><selection pane="bottomRight" activeCell="B${hr + 1}" sqref="B${hr + 1}"/>`;
+    // banded: صف وصف بخلفية خفيفة (تقرير الجزاءات)
+    opts.rows.forEach((r, ri) => { const s = opts.banded && ri % 2 ? 6 : bs; sd += `<row r="${ri + hr + 1}">${opts.headers.map((_, i) => cell(ri + hr + 1, i, nd(r[i]), s)).join('')}</row>`; });
+    const pane = opts.plain ? '' : opts.banded ? `<pane ySplit="${hr}" topLeftCell="A${hr + 1}" activePane="bottomLeft" state="frozen"/>` : `<pane xSplit="1" ySplit="${hr}" topLeftCell="B${hr + 1}" activePane="bottomRight" state="frozen"/><selection pane="topRight"/><selection pane="bottomLeft"/><selection pane="bottomRight" activeCell="B${hr + 1}" sqref="B${hr + 1}"/>`;
     const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:${last}${total}"/>
 <sheetViews><sheetView ${opts.ltr ? '' : 'rightToLeft="1" '}workbookViewId="0">${pane}</sheetView></sheetViews>
 <sheetFormatPr defaultRowHeight="15"/><cols>${opts.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sd}</sheetData>
@@ -39,15 +40,17 @@ ${opts.plain ? '' : `<autoFilter ref="A${hr}:${last}${total}"/>`}${nt ? '' : `<m
     const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="1"><numFmt numFmtId="164" formatCode="YYYY-MM-DD"/></numFmts>
 <fonts count="4"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="14"/><color rgb="FF39A4DC"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts>
-<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF39A4DC"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill></fills>
+<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF39A4DC"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF2F8FC"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
 <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
 <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
 <xf numFmtId="0" fontId="3" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
-<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
     return zip([
       ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
@@ -78,13 +81,13 @@ const attDT = (iso) => {
 async function attDaysOf(u, from, to, recs, summary) {
   const weekend = String(S.me.settings.weekend_days || '').split(',').filter(Boolean).map(Number), today = todayStr();
   if (to > today) to = today;
-  const by = Object.fromEntries(recs.map((r) => [r.date, r])), leave = new Set();
-  ((summary && summary.requests) || []).filter((r) => r.status === 'approved' && ['annual_leave', 'sick_leave', 'emergency_leave', 'work_mission'].includes(r.type)).forEach((r) => { for (let d = r.from_date; d <= r.to_date; d = addDays(d, 1)) leave.add(d); });
+  const by = Object.fromEntries(recs.map((r) => [r.date, r])), leave = new Map();
+  ((summary && summary.requests) || []).filter((r) => r.status === 'approved' && LEAVE_KINDS.includes(r.type)).forEach((r) => { for (let d = r.from_date; d <= r.to_date; d = addDays(d, 1)) leave.set(d, r.type); });
   const out = [];
   for (let d = to; d >= from; d = addDays(d, -1)) {
     const w = new Date(d + 'T00:00:00Z').getUTCDay(), a = by[d]; let kind = null;
     if (a && a.check_in) kind = a.late_minutes > 0 ? 'late' : 'ok';
-    else if (leave.has(d)) kind = 'leave';
+    else if (leave.has(d)) kind = DAY_OFF_KINDS.includes(leave.get(d)) ? 'off' : 'leave';
     else if (weekend.includes(w)) kind = 'off';
     else if (d < today && d >= (u.hire_date || '0000')) kind = 'abs';
     else if (d === today) kind = 'wait';

@@ -13,7 +13,10 @@ const moneyInt = (n) => Math.round(Number(n || 0)).toLocaleString('en-US'); // �
 const thisMonth = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ }).slice(0, 7);
 const todayStr = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ });
 const has = (p) => !!(S.me && S.me.user && (S.me.user.is_admin || S.me.user.permissions.includes(p)));
-const TYPES = () => (S.meta ? { ...S.meta.request_types, ...(S.meta.mgr_types || {}) } : {});
+// الأنواع اللي بتغطي اليوم (إجازة/عطلة). عطلة اليوم الواحد ليها اسم بس ومش بتظهر في قوايم تقديم الطلبات
+const LEAVE_KINDS = ['annual_leave', 'sick_leave', 'emergency_leave', 'work_mission', 'unpaid_leave', 'day_off', 'day_holiday'];
+const DAY_OFF_KINDS = ['day_off', 'day_holiday'];
+const TYPES = () => Object.defineProperties(S.meta ? { ...S.meta.request_types, ...(S.meta.mgr_types || {}) } : {}, { day_off: { value: 'عطلة' }, day_holiday: { value: 'عطلة رسمية' } });
 const OWN_TYPES = () => (S.meta ? S.meta.request_types : {});
 const STATUS_AR = { pending: ['قيد الانتظار', 'b-warn'], approved: ['مقبول', 'b-ok'], rejected: ['مرفوض', 'b-bad'] };
 

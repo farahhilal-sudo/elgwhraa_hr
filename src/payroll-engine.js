@@ -261,11 +261,13 @@ async function computeMonth(user, month, st, tiers = []) {
   const t0 = attByDate[today], nowMin = tzParts().minutes;
   const dayEnded = (t0 && t0.check_out) || (toMin(user.shift_end) > toMin(user.shift_start) && nowMin >= toMin(user.shift_end));
   const yesterday = new Date(new Date(today + 'T00:00:00Z').getTime() - 864e5).toISOString().slice(0, 10);
-  const accUpto = upto >= today && dayEnded ? today : (upto < yesterday ? upto : yesterday);
+  // آخر يوم في الشهر: المرتب كله (الأساسي والبدلات) بيتجمّع من أول اليوم، من غير ما نستنى نهاية الوردية
+  const lastDayReached = today >= last;
+  const accUpto = lastDayReached || (upto >= today && dayEnded) ? (upto < today ? upto : today) : (upto < yesterday ? upto : yesterday);
   const elapsed = startAcc <= accUpto ? [...eachDay(startAcc, accUpto)].length : 0;
   // الشهر الكامل = المرتب كله، بشرط إن الموظف اتعيّن قبل أول الشهر ومااتوقفش في نصه
   // (قبل كده الموظف الموقوف في نص شهر فات كان بياخد مرتب الشهر كامل لأن الشرط ما كانش بيبص على تاريخ الإيقاف)
-  const fullMonth = last < today && user.hire_date <= first && upto >= last;
+  const fullMonth = lastDayReached && user.hire_date <= first && upto >= last;
   const accruedDays = fullMonth ? wageDays : Math.min(wageDays, elapsed);
   const accruedBasic = round2(((Number(user.base_salary) || 0) / wageDays) * accruedDays), accruedAllowances = round2(((Number(user.allowances) || 0) / wageDays) * accruedDays);
   const compensationPay = round2(compPay);

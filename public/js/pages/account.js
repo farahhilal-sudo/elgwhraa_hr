@@ -71,7 +71,7 @@ PAGES.me = async (view) => {
         $('#cttl').textContent = monthName(cm);
         const rows = await api('/attendance/mine?month=' + cm), by = Object.fromEntries(rows.map((x) => [x.date, x]));
         const leave = new Set();
-        r.requests.filter((x) => x.status === 'approved' && ['annual_leave', 'sick_leave', 'emergency_leave', 'work_mission'].includes(x.type)).forEach((x) => { for (let d = x.from_date; d <= x.to_date; d = addDays(d, 1)) leave.add(d); });
+        r.requests.filter((x) => x.status === 'approved' && LEAVE_KINDS.includes(x.type)).forEach((x) => { for (let d = x.from_date; d <= x.to_date; d = addDays(d, 1)) leave.add(d); });
         const [y, mo] = cm.split('-').map(Number), n = new Date(Date.UTC(y, mo, 0)).getUTCDate(), first = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay();
         const cells = []; exportRows = [['التاريخ', 'الحالة', 'حضور', 'انصراف', 'المكان']];
         for (let i = first; i > 0; i--) cells.push(`<div class="cd2 faded"><b>${new Date(Date.UTC(y, mo - 1, 1 - i)).getUTCDate()}</b></div>`);
@@ -106,7 +106,7 @@ PAGES.me = async (view) => {
         const months = []; for (let d = from.slice(0, 7); d <= to.slice(0, 7); d = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5) , 1)).toISOString().slice(0, 7)) months.push(d);
         const by = {}; (await Promise.all(months.map((m) => api('/attendance/mine?month=' + m)))).flat().forEach((x) => { by[x.date] = x; });
         const leave = new Set();
-        r.requests.filter((x) => x.status === 'approved' && ['annual_leave', 'sick_leave', 'emergency_leave', 'work_mission'].includes(x.type)).forEach((x) => { for (let d = x.from_date; d <= x.to_date; d = addDays(d, 1)) leave.add(d); });
+        r.requests.filter((x) => x.status === 'approved' && LEAVE_KINDS.includes(x.type)).forEach((x) => { for (let d = x.from_date; d <= x.to_date; d = addDays(d, 1)) leave.add(d); });
         list = [];
         for (let d = to; d >= from; d = addDays(d, -1)) {
           const w = new Date(d + 'T00:00:00Z').getUTCDay(), a = by[d];
@@ -149,7 +149,7 @@ PAGES.me = async (view) => {
       const cols = [
         ['الأساسي', 'tb', (m) => money(m.accrued_basic)], ['البدلات', 'tb', (m) => money(m.accrued_allowances)], ['الإجمالي', 'tb', (m) => money(m.accrued_basic + m.accrued_allowances)],
         ['المكافآت', 'tg', (m) => money(m.bonuses)], ['الوقت الإضافي', 'tg', (m) => money(m.overtime_pay)],
-        ['خصم التأخير', 'tp', (m) => money(m.late_deduction)], ['خصم الغياب', 'tp', (m) => money(m.absence_deduction)], ['الجزاءات', 'tp', (m) => money(m.penalties)], ['خصومات أخرى', 'tp', (m) => money(m.manual_deductions)],
+        ['خصم التأخير', 'tp', (m) => money(m.late_deduction)], ['خصم الغياب', 'tp', (m) => money(m.absence_deduction)], ['الجزاءات', 'tp', (m) => money(m.penalties)], ['خصومات أخرى', 'tp', (m) => money(m.manual_deductions)], ['أقساط القروض', 'tp', (m) => money(m.loan_deduction || 0)], ['بدون مرتب', 'tp', (m) => money(m.unpaid_deduction || 0)],
         ['مستحق الدفع', 'tn', (m) => money(m.net)], ['قيد الانتظار', 'tn', (m) => moneyInt(m.paid ? 0 : m.net)], ['مدفوع', 'tn', (m) => money(m.paid ? m.net : 0)],
       ];
       body.innerHTML = rows.length ? `<div class="tablewrap ptwrap"><table class="ptable"><tr><th class="who">الفترة</th>${cols.map(([hh, c]) => `<th class="${c}">${hh}</th>`).join('')}<th></th></tr>

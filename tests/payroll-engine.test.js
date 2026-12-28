@@ -6,7 +6,7 @@ const path = require('path');
 
 const ST = { today: '2026-12-15', att: [], cfg: [], adj: [] };
 const fakeDb = {
-  all: async (sql) => (/FROM attendance WHERE user_id/.test(sql) ? ST.att : /FROM adjustments/.test(sql) ? ST.adj : /FROM config_items/.test(sql) ? ST.cfg : []),
+  all: async (sql) => (/FROM attendance WHERE user_id/.test(sql) ? ST.att : /FROM adjustments/.test(sql) ? ST.adj : /FROM config_items/.test(sql) ? ST.cfg : /FROM requests/.test(sql) ? ST.reqs || [] : []),
   get: async () => ({ d: null }), run: async () => ({ rowCount: 1 }),
 };
 const stub = (rel, exports) => { const f = require.resolve(path.join('..', rel)); require.cache[f] = { id: f, filename: f, loaded: true, exports }; };
@@ -111,4 +111,26 @@ test('الجزاءات على الأساسي بس (الافتراضي): غياب
   assert.equal(r.absence_deduction, Math.round((4000 / 30) * 100) / 100); // الأساسي 4000 ÷ 30 (ثابت)
   const t = await computeMonth(USER, '2026-12', SETTINGS, []); // penalty_basis = total
   assert.equal(t.absence_deduction, Math.round((6000 / 31) * 100) / 100);
+});
+test('آخر يوم في الشهر: الأساسي والبدلات كاملين من أول اليوم، وقبله لسه بالأيام', async () => {
+  const user = { ...USER, base_salary: 3000, allowances: 1000 };
+  reset({ today: '2026-12-31', att: workdays('2026-12', ['2026-12-31']) });
+  const last = await computeMonth(user, '2026-12', SETTINGS, []);
+  assert.equal(last.accrued_basic, 3000); assert.equal(last.accrued_allowances, 1000);
+  reset({ today: '2027-02-28', att: workdays('2027-02', ['2027-02-28']) });
+  const feb = await computeMonth(user, '2027-02', { ...SETTINGS, wage_days_mode: 'fixed', wage_days_fixed: 30 }, []);
+  assert.equal(feb.accrued_basic, 3000); assert.equal(feb.accrued_allowances, 1000);
+  reset({ today: '2026-12-27', att: workdays('2026-12', ['2026-12-27']) });
+  const before = await computeMonth(user, '2026-12', SETTINGS, []);
+  assert.ok(before.accrued_basic < 3000);
+});
+
+test('يوم اتعدّل لإجازة مدفوعة أو عطلة: من غير خصم. إجازة غير مدفوعة: خصم يوم واحد', async () => {
+  const day = '2026-11-10', att = workdays('2026-11', [day]);
+  for (const [type, cut] of [['annual_leave', 0], ['day_off', 0], ['day_holiday', 0], ['unpaid_leave', 200]]) {
+    reset({ today: '2026-12-15', att, reqs: [{ type, from_date: day, to_date: day, hours: 0 }] });
+    const r = await computeMonth(USER, '2026-11', SETTINGS, []);
+    assert.equal(r.net, 6000 - cut, type);
+    assert.equal(r.absent_days, 0, type);
+  }
 });
