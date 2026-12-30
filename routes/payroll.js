@@ -20,20 +20,23 @@ async function officeOf(user) {
   const locs = await db.all('SELECT id,name FROM work_locations');
   return ids.map((i) => (locs.find((l) => l.id === i) || {}).name).filter(Boolean).join('، ');
 }
-async function monthRow(user, month, st, tiers) {
+async function monthRow(user, month, st, tiers, opts) {
   const p = await db.get('SELECT * FROM payslips WHERE user_id=? AND month=?', user.id, month);
   if (p) return { ...JSON.parse(p.data), paid: true, paid_at: p.paid_at, office: await officeOf(user) };
   const lk = await db.get('SELECT * FROM payroll_locks WHERE user_id=? AND month=?', user.id, month);
   if (lk) return { ...JSON.parse(lk.data), paid: false, paid_at: null, locked: true, office: await officeOf(user) };
-  return { ...(await computeMonth(user, month, st, tiers)), paid: false, paid_at: null, locked: false, office: await officeOf(user) };
+  return { ...(await computeMonth(user, month, st, tiers, opts)), paid: false, paid_at: null, locked: false, office: await officeOf(user) };
 }
 const monthEnded = (m) => monthRange(m)[1] < tzParts().date;
+// «تصفية الشهر»: مسموحة للشهر الجاري بس (أو المنتهي، ومالهاش تأثير عليه)
+const canClose = (m, close) => monthEnded(m) || (close === true && m === tzParts().date.slice(0, 7));
 
 module.exports = function register(app) {
 app.get('/api/payroll', auth, need('payroll.view'), wrap(async (req, res) => {
   const month = isMonth(req.query.month) ? req.query.month : tzParts().date.slice(0, 7);
   const [st, users, tiers] = await Promise.all([settings(), monthUsers(month), getTiers()]);
-  const rows = await Promise.all(users.map((u) => monthRow(u, month, st, tiers)));
+  const close = req.query.close === '1' && month === tzParts().date.slice(0, 7);
+  const rows = await Promise.all(users.map((u) => monthRow(u, month, st, tiers, { close })));
   // بيانات إضافية لتقرير Excel: المكتب، الكود، الفترة النشطة، رصيد القروض المتبقي
   const [locs, loans] = await Promise.all([db.all('SELECT id,name FROM work_locations'), db.all("SELECT * FROM loans WHERE status='active'")]);
   const [first, last] = monthRange(month), today = tzParts().date, byId = Object.fromEntries(users.map((u) => [u.id, u]));
@@ -44,9 +47,9 @@ app.get('/api/payroll', auth, need('payroll.view'), wrap(async (req, res) => {
     r.employee_code = u.employee_code || '';
     r.active_from = u.hire_date && u.hire_date > first ? u.hire_date : first;
     r.active_to = u.suspended_at && u.suspended_at < last ? u.suspended_at : last;
-    r.loan_remaining = round2(loans.filter((l) => l.user_id === u.id).reduce((t, l) => t + loanState(l, today).remaining, 0));
+    r.loan_remaining = round2(loans.filter((l) => l.user_id === u.id).reduce((t, l) => t + loanState(l, close ? last : today).remaining, 0));
   });
-  res.json({ month, ended: monthEnded(month), rows });
+  res.json({ month, ended: monthEnded(month), close, rows });
 }));
 app.get('/api/payroll/mine', auth, wrap(async (req, res) => {
   const month = isMonth(req.query.month) ? req.query.month : tzParts().date.slice(0, 7);
@@ -68,14 +71,15 @@ app.post('/api/payroll/pay', auth, need('payroll.manage'), wrap(async (req, res)
   const { month } = req.body || {};
   const ids = (Array.isArray(req.body.user_ids) ? req.body.user_ids : [req.body.user_id]).map(toId).filter(Boolean);
   if (!isMonth(month) || !ids.length) return res.status(400).json({ error: 'بيانات غير صحيحة' });
-  if (!monthEnded(month)) return res.status(400).json({ error: 'لا يمكن صرف مرتب شهر لم ينتهِ بعد' });
+  const close = req.body.close === true;
+  if (!canClose(month, close)) return res.status(400).json({ error: 'لا يمكن صرف مرتب شهر لم ينتهِ بعد' });
   const [st, tiers] = await Promise.all([settings(), getTiers()]);
   let n = 0;
   for (const id of ids) {
     const u = await db.get('SELECT * FROM users WHERE id=? AND is_admin=0', id);
     if (!u || (await db.get('SELECT 1 FROM payslips WHERE user_id=? AND month=?', id, month))) continue;
     const lk = await db.get('SELECT data FROM payroll_locks WHERE user_id=? AND month=?', id, month);
-    const row = lk ? JSON.parse(lk.data) : await computeMonth(u, month, st, tiers);
+    const row = lk ? JSON.parse(lk.data) : await computeMonth(u, month, st, tiers, { close });
     const r = await db.run('INSERT INTO payslips(user_id,month,data,net,paid_by) VALUES(?,?,?,?,?) ON CONFLICT(user_id,month) DO NOTHING', id, month, JSON.stringify(row), row.net, req.user.id);
     if (r.rowCount) { n++; await db.run('DELETE FROM payroll_locks WHERE user_id=? AND month=?', id, month); await notify(id, `تم صرف مرتب شهر ${month} (الصافي ${row.net})`); }
   }
@@ -87,13 +91,14 @@ app.post('/api/payroll/lock', auth, need('payroll.manage'), wrap(async (req, res
   const { month } = req.body || {};
   const ids = (Array.isArray(req.body.user_ids) ? req.body.user_ids : [req.body.user_id]).map(toId).filter(Boolean);
   if (!isMonth(month) || !ids.length) return res.status(400).json({ error: 'بيانات غير صحيحة' });
-  if (!monthEnded(month)) return res.status(400).json({ error: 'لا يمكن قفل مرتب شهر لم ينتهِ بعد' });
+  const close = req.body.close === true;
+  if (!canClose(month, close)) return res.status(400).json({ error: 'لا يمكن قفل مرتب شهر لم ينتهِ بعد' });
   const [st, tiers] = await Promise.all([settings(), getTiers()]);
   let n = 0;
   for (const id of ids) {
     const u = await db.get('SELECT * FROM users WHERE id=? AND is_admin=0', id);
     if (!u || (await db.get('SELECT 1 FROM payslips WHERE user_id=? AND month=?', id, month))) continue;
-    const row = await computeMonth(u, month, st, tiers);
+    const row = await computeMonth(u, month, st, tiers, { close });
     const r = await db.run('INSERT INTO payroll_locks(user_id,month,data,locked_by) VALUES(?,?,?,?) ON CONFLICT(user_id,month) DO NOTHING', id, month, JSON.stringify(row), req.user.id);
     if (r.rowCount) n++;
   }

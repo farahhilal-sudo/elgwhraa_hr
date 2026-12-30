@@ -137,10 +137,12 @@ async function syncAutoOvertime(u, date, outMin, st) {
 }
 
 /* ---------- حساب شهر لموظف (حضور + غياب + خصومات + مرتب) ---------- */
-async function computeMonth(user, month, st, tiers = []) {
+// opts.close = «تصفية الشهر»: بنحسب كأن الشهر اتقفل النهارده (باقي الأيام بتتحسب كاملة، والإجازات بدون مرتب وأقساط القروض المستحقة لحد آخر الشهر بتتخصم)
+async function computeMonth(user, month, st, tiers = [], opts = {}) {
   const [first, last] = monthRange(month);
   const today = tzParts().date;
-  let upto = last < today ? last : today;
+  const close = !!opts.close && first <= today; // التصفية مالهاش معنى على شهر لسه ما بدأش
+  let upto = close || last < today ? last : today;
   // موظف موقوف: الأيام بعد الإيقاف مش بتتحسب (غياب مثلاً). القدام من غير تاريخ إيقاف: لحد آخر يوم حضور في الشهر.
   if (!user.active && !user.is_admin) {
     const lastAtt = user.suspended_at ? null : (await db.get('SELECT MAX(date) AS d FROM attendance WHERE user_id=? AND date BETWEEN ? AND ?', user.id, first, last)).d;
@@ -165,6 +167,7 @@ async function computeMonth(user, month, st, tiers = []) {
   const ovMap = new Map(flagRows.filter((f) => f.applied && f.ov_value !== null && f.ov_value !== undefined).map((f) => [f.date + '|' + f.kind, f]));
   const occ = occurrences();
   const covered = new Set(), unpaidDaysSet = new Set();
+  const shiftOver = toMin(user.shift_end) > toMin(user.shift_start) && tzParts().minutes >= toMin(user.shift_end); // وردية النهارده خلصت
   let overtimeHours = 0, permissionHours = 0, unpaidPermHours = 0, unpaidLeaveCount = 0;
   const otRaw = []; // طلبات الإضافي المحسوبة (للتفاصيل في صفحة المرتبات)
   for (const r of reqs) {
@@ -231,7 +234,7 @@ async function computeMonth(user, month, st, tiers = []) {
         }
       }
       else if (covered.has(d)) { leaveDays++; if (unpaidDaysSet.has(d)) unpaidLeaveCount++; }
-      else if (d < today && needPunch) {
+      else if ((d < today || (close && d === today && shiftOver)) && needPunch) {
         const f = flagMap.get(d + '|absent');
         const ab = absentDay(pen, st, { f, rates: { dailyRate: penDailyRate, hourlyRate: penHourlyRate }, occ, uid: user.id, ym: month, weight: dayWeight });
         if (!(f && !f.applied)) absentDays++; // الغياب المُعفى منه (اتلغى) مش بيتعدّ
@@ -262,8 +265,8 @@ async function computeMonth(user, month, st, tiers = []) {
   const dayEnded = (t0 && t0.check_out) || (toMin(user.shift_end) > toMin(user.shift_start) && nowMin >= toMin(user.shift_end));
   const yesterday = new Date(new Date(today + 'T00:00:00Z').getTime() - 864e5).toISOString().slice(0, 10);
   // آخر يوم في الشهر: المرتب كله (الأساسي والبدلات) بيتجمّع من أول اليوم، من غير ما نستنى نهاية الوردية
-  const lastDayReached = today >= last;
-  const accUpto = lastDayReached || (upto >= today && dayEnded) ? (upto < today ? upto : today) : (upto < yesterday ? upto : yesterday);
+  const lastDayReached = close || today >= last;
+  const accUpto = close ? upto : lastDayReached || (upto >= today && dayEnded) ? (upto < today ? upto : today) : (upto < yesterday ? upto : yesterday);
   const elapsed = startAcc <= accUpto ? [...eachDay(startAcc, accUpto)].length : 0;
   // الشهر الكامل = المرتب كله، بشرط إن الموظف اتعيّن قبل أول الشهر ومااتوقفش في نصه
   // (قبل كده الموظف الموقوف في نص شهر فات كان بياخد مرتب الشهر كامل لأن الشرط ما كانش بيبص على تاريخ الإيقاف)
@@ -273,7 +276,7 @@ async function computeMonth(user, month, st, tiers = []) {
   const compensationPay = round2(compPay);
   const gross = round2(accruedBasic + accruedAllowances + bonuses + overtimePay + compensationPay);
   // قسط القرض بيتحصل آخر يوم في الشهر: بيدخل المرتب لما الشهر يخلص (أو اليوم يبقى آخر يوم فيه)
-  const loanItems = loanRows.filter((l) => l.include_payroll !== 0).flatMap((l) => loanSchedule(l, today).filter((x) => x.month === month && x.due <= today).map((x) => ({ loan_id: l.id, name: l.name, n: x.n, of: l.installments, amount: x.amount, due: x.due })));
+  const loanItems = loanRows.filter((l) => l.include_payroll !== 0).flatMap((l) => loanSchedule(l, today).filter((x) => x.month === month && x.due <= (close ? last : today)).map((x) => ({ loan_id: l.id, name: l.name, n: x.n, of: l.installments, amount: x.amount, due: x.due })));
   const loanDeduction = round2(loanItems.reduce((t, x) => t + x.amount, 0));
   // الإجازة والإذن بدون مرتب: بيتخصم أجر الأيام/الساعات (من غير جزاء غياب)
   const unpaidDeduction = round2(unpaidLeaveCount * dailyRate + unpaidPermHours * hourlyRate);
