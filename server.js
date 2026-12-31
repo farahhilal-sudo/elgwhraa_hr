@@ -35,6 +35,7 @@ app.use('/api/mobile', (req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '200kb' }));
+app.use('/api', require('./src/compress-json'));
 // ملفات الواجهة (index.html و manifest و كل ملفات public/js و public/css) بتتضغط مرة واحدة عند التشغيل (Brotli/Gzip) وبتتبعت بـ ETag: التحميل أسرع بكتير
 const STATIC_MIME = { '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.json': 'application/json; charset=utf-8' };
 const staticCache = new Map();
@@ -155,6 +156,8 @@ if (require.main === module) {
   ready.catch((e) => { console.error('فشل تجهيز قاعدة البيانات:', e); process.exit(1); });
   process.on('unhandledRejection', (e) => console.error('unhandledRejection:', e));
   const server = app.listen(PORT, () => console.log(`الخادم يعمل على المنفذ ${PORT}`));
+  // نضغط ملفات الواجهة المجمّعة بعد التشغيل على طول، بدل ما أول زائر يستنى الضغط
+  setImmediate(() => { for (const [u, e] of staticCache) if (u.startsWith('/assets/')) void e.br; });
   // إيقاف نظيف عند إعادة تشغيل الاستضافة: نكمّل الطلبات الجارية ونقفل الاتصال بالقاعدة
   const stop = () => { server.close(() => pool.end().finally(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); };
   process.on('SIGTERM', stop); process.on('SIGINT', stop);

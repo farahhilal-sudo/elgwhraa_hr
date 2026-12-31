@@ -15,7 +15,7 @@ const pool = new Pool({
   // Neon/Supabase بيحطوا sslmode في الرابط نفسه؛ لو مش موجود وده مش localhost نفعّل SSL
   ssl: isLocal || /sslmode=/.test(DATABASE_URL) ? undefined : true,
   max: 5,
-  idleTimeoutMillis: 10000,
+  idleTimeoutMillis: 60000, // بنسيب الاتصال دقيقة: فتح اتصال SSL جديد كل شوية بيبطّأ أول طلب
   connectionTimeoutMillis: 20000, // أول اتصال بعد خمول ممكن ياخد ثواني
   keepAlive: true,
 });

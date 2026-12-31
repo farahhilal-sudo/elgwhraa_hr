@@ -54,16 +54,18 @@ async function rqPage(view, mode) {
 async function rqInbox(body, sub, view) {
   const [, label, keys] = sub;
   const [locs, tpls] = await Promise.all([api('/locations').catch(() => []), api('/config/req_template').catch(() => [])]);
-  const D = () => ({ tpl: '', q: '', from: monthStart(), to: monthEnd(), office: '', dept: '', emp: '', st: ['pending'], types: [...keys], extra: [] });
+  const D = () => ({ tpl: '', q: '', from: monthStart(), to: monthEnd(), office: '', dept: '', emp: '', st: ['pending'], types: [...keys], extra: [], job: '', nid: '', show: {} });
+  const SHOW = { date: true, emp: true, job: false, dept: true, office: true, type: true, st: true, extra: false, nid: false };
   S.rqf = S.rqf || {};
   const f = S.rqf['in:' + sub[0]] = { ...D(), ...(S.rqf['in:' + sub[0]] || {}) };
+  f.show = { ...SHOW, ...f.show };
   const EXT = { mine: ['طلبات تلقائية فقط', (r) => r.auto], manual: ['طلبات يدوية فقط', (r) => !r.auto], noted: ['فيها ملاحظة', (r) => r.reason] };
   let rows = [], sel = new Set(), byId = {};
-  const load = async () => { rows = (await api(`/requests?from=${f.from}&to=${f.to}`)).filter((r) => keys.includes(r.type)); sel.clear(); paint(); };
+  const load = async () => { rows = (await api(f.show.date ? `/requests?from=${f.from}&to=${f.to}` : '/requests')).filter((r) => keys.includes(r.type)); sel.clear(); paint(); };
   const ids = (r) => { try { return JSON.parse(r.location_ids || '[]'); } catch { return []; } };
   const filtered = () => {
     const q = f.q.trim().toLowerCase();
-    return rows.filter((r) => f.st.includes(r.status) && f.types.includes(r.type) && (!f.office || !ids(r).length || ids(r).includes(Number(f.office))) && (!f.dept || r.department === f.dept) && (!f.emp || String(r.user_id) === f.emp)
+    return rows.filter((r) => f.st.includes(r.status) && f.types.includes(r.type) && (!f.office || !ids(r).length || ids(r).includes(Number(f.office))) && (!f.dept || r.department === f.dept) && (!f.emp || String(r.user_id) === f.emp) && (!f.job || r.job_title === f.job) && (!f.nid || String(r.national_id || '').includes(f.nid.trim()))
       && f.extra.every((k) => EXT[k][1](r)) && (!q || [r.user_name, r.username, r.phone].some((x) => String(x || '').toLowerCase().includes(q))));
   };
   const card = (r) => {
@@ -103,23 +105,27 @@ async function rqInbox(body, sub, view) {
   const paint = () => {
     const depts = [...new Set(rows.map((r) => r.department).filter(Boolean))].sort(), emps = [...new Map(rows.map((r) => [r.user_id, r.user_name])).entries()];
     const SL = [['pending', 'قيد الانتظار'], ['approved', 'مقبول'], ['rejected', 'مرفوض']];
+    const jobs = [...new Set(rows.map((r) => r.job_title).filter(Boolean))].sort(), w = (k, html) => filterWrap(f.show, k, html);
+    const menuOpen = !!body.querySelector('#rqfil .pfm:not([hidden])');
     $('#rqfil', body).innerHTML = `<div class="frow2">${selBox('tpl', 'filter', 'حدد القالب', tpls.map((t) => [t.id, t.name]), f.tpl)}<button class="btn alt sm hk" id="tsv">حفظ كنموذج</button>
-        <label class="fs wide">${ico('search')}<input data-f="q" placeholder="كود الموظف / هاتفه" value="${esc(f.q)}" autocomplete="off"></label>${dtBox('from', f.from)}${dtBox('to', f.to)}${locs.length ? selBox('office', 'building', 'حدد المكتب', locs.map((l) => [l.id, l.name]), f.office) : ''}</div>
-      <div class="frow2">${selBox('dept', 'building', 'تحديد القسم', depts, f.dept)}${selBox('emp', 'user', 'اختر موظفين', emps, f.emp)}
-        <div class="sel2 stbox" id="tbox"><span>نوع الطلب</span><i class="n">${f.types.length}</i><button id="tall" title="تحديد الكل">×</button></div>
-        <div class="sel2 stbox" id="sbox"><span>الحالة</span><i class="n">${f.st.length}</i><button id="sall" title="تحديد الكل">×</button></div>
-        <button class="addf" id="addf">${ico('filter')} اضف تصفيه ${ico('chev')}</button></div>
+        <label class="fs wide">${ico('search')}<input data-f="q" placeholder="كود الموظف / هاتفه" value="${esc(f.q)}" autocomplete="off"></label>${w('date', dtBox('from', f.from))}${w('date', dtBox('to', f.to))}${w('office', selBox('office', 'building', 'حدد المكتب', locs.map((l) => [l.id, l.name]), f.office))}${w('nid', `<label class="fs">${ico('search')}<input data-f="nid" placeholder="الرقم القومي" value="${esc(f.nid)}"></label>`)}</div>
+      <div class="frow2">${w('dept', selBox('dept', 'building', 'تحديد القسم', depts, f.dept))}${w('emp', selBox('emp', 'user', 'اختر موظفين', emps, f.emp))}${w('job', selBox('job', 'user', 'المنصب', jobs, f.job))}${w('extra', selBox('xf', 'filter', 'مرشح إضافي', Object.entries(EXT).map(([k, v]) => [k, v[0]]), ''))}
+        <div class="sel2 stbox" id="tbox" data-w="type" ${f.show.type ? '' : 'hidden'}><span>نوع الطلب</span><i class="n">${f.types.length}</i><button id="tall" title="تحديد الكل">×</button></div>
+        <div class="sel2 stbox" id="sbox" data-w="st" ${f.show.st ? '' : 'hidden'}><span>الحالة</span><i class="n">${f.st.length}</i><button id="sall" title="تحديد الكل">×</button></div>
+        ${filterMenu([['date', 'تصفية حسب التاريخ'], ['emp', 'التصفية حسب الموظف'], ['job', 'تصفية حسب المنصب'], ['dept', 'التصفية حسب الإدارات'], ['office', 'تصفية حسب المكتب'], ['type', 'التصفية حسب نوع الطلب'], ['st', 'الحالة'], ['extra', 'مرشح إضافي']], f.show,
+          [...(has('employees.manage') ? [['nid', 'الرقم القومي']] : []), ['ins', 'الرقم التأميني', 'الرقم التأميني مش متسجل في بيانات الموظفين']])}</div>
       <div class="frow2"><button class="btn" id="bsel">اختيار الكل</button><button class="btn alt sm" id="bacc" disabled>قبول الطلبات</button><button class="btn alt sm" id="brej" disabled>رفض الطلبات</button>${exportCsvBtn('rexp')}
         <button class="btn" id="rnew">${ico('plus')} طلب جديد</button><button class="link rs" id="reset">${ico('filter')} إعادة تعيين المرشحات</button><span class="grow"></span><button class="link rs" id="classic">العرض القديم</button></div>
       <div class="frow2 chiprow"><div class="chips2">${ico('filter')}<b>حالة</b>${SL.map(([k, l]) => `<button class="fchip2 ${f.st.includes(k) ? 'on' : 'off'}" data-st="${k}">${l} <i>${f.st.includes(k) ? '×' : '+'}</i></button>`).join('')}
         ${keys.length > 1 ? `<b class="xl">النوع</b>${keys.map((k) => `<button class="fchip2 ${f.types.includes(k) ? 'on' : 'off'}" data-ty="${k}">${esc(TYPES()[k] || k)} <i>${f.types.includes(k) ? '×' : '+'}</i></button>`).join('')}` : ''}
         ${f.extra.map((k) => `<button class="fchip2 on" data-x="${k}">${EXT[k][0]} <i>×</i></button>`).join('')}</div></div>`;
     paintList(); bindFilters();
+    if (menuOpen) openFilterMenu($('#rqfil .pfm', body));
   };
-  const applyTpl = (id) => { const t = tpls.find((x) => String(x.id) === String(id)); let s = {}; try { s = JSON.parse((t || {}).filters || '{}'); } catch { /* تجاهل */ } Object.assign(f, D(), s, { tpl: t ? String(t.id) : '' }); };
+  const applyTpl = (id) => { const t = tpls.find((x) => String(x.id) === String(id)); let s = {}; try { s = JSON.parse((t || {}).filters || '{}'); } catch { /* تجاهل */ } Object.assign(f, D(), s, { tpl: t ? String(t.id) : '' }); f.show = { ...SHOW, ...f.show }; };
   const bindFilters = () => {
     body.querySelectorAll('#rqfil [data-f]').forEach((el) => (el[el.tagName === 'INPUT' && el.type !== 'date' ? 'oninput' : 'onchange'] = () => {
-      const k = el.dataset.f; if (k === 'tpl') { applyTpl(el.value); load().catch((e) => toast(e.message, true)); return; }
+      const k = el.dataset.f; if (k === 'xf') { if (el.value && !f.extra.includes(el.value)) f.extra.push(el.value); paint(); return; } if (k === 'tpl') { applyTpl(el.value); load().catch((e) => toast(e.message, true)); return; }
       f[k] = el.value; const w = el.closest('.sel2'); if (w) w.classList.toggle('ph', !el.value);
       if (['from', 'to'].includes(k)) load().catch((e) => toast(e.message, true)); else paintList();
     }));
@@ -127,7 +133,17 @@ async function rqInbox(body, sub, view) {
     body.querySelectorAll('[data-ty]').forEach((b) => (b.onclick = () => { const k = b.dataset.ty; f.types = f.types.includes(k) ? f.types.filter((x) => x !== k) : [...f.types, k]; paint(); }));
     body.querySelectorAll('[data-x]').forEach((b) => (b.onclick = () => { f.extra = f.extra.filter((x) => x !== b.dataset.x); paint(); }));
     $('#tall', body).onclick = () => { f.types = [...keys]; paint(); }; $('#sall', body).onclick = () => { f.st = ['pending', 'approved', 'rejected']; paint(); };
-    $('#addf', body).onclick = (e) => popMenu(e.currentTarget, Object.entries(EXT).filter(([k]) => !f.extra.includes(k)).map(([k, v]) => ({ ic: 'filter', t: v[0], fn: () => { f.extra.push(k); paint(); } })));
+    bindFilterMenu($('#rqfil', body), f.show, (k, on) => {
+      if (k === 'date') { load().catch((e) => toast(e.message, true)); return; }
+      if (!on) {
+        if (['emp', 'job', 'dept', 'office', 'nid'].includes(k)) { f[k] = ''; const el = body.querySelector(`#rqfil [data-f="${k}"]`); if (el) el.value = ''; }
+        if (k === 'type') f.types = [...keys];
+        if (k === 'st') f.st = ['pending', 'approved', 'rejected'];
+        if (k === 'extra') f.extra = [];
+        if (['type', 'st', 'extra'].includes(k)) { paint(); return; }
+      }
+      paintList();
+    });
     $('#bsel', body).onclick = () => { const pend = filtered().filter((r) => r.status === 'pending'); const all = pend.length && pend.every((r) => sel.has(r.id)); pend.forEach((r) => (all ? sel.delete(r.id) : sel.add(r.id))); paintList(); };
     $('#bacc', body).onclick = () => bulk('approved'); $('#brej', body).onclick = () => bulk('rejected');
     $('#reset', body).onclick = () => { S.rqf['in:' + sub[0]] = null; rqPage(view, 'in'); };
@@ -178,7 +194,7 @@ const MGR_LABEL = (k) => (S.meta && S.meta.mgr_types ? S.meta.mgr_types[k] : '')
 // مبلغ ثابت أو عدد أيام (من الأساسي أو الأساسي + الحافز)
 const rqAmt = (def) => `<label class="f">طريقة الحساب<select name="unit"><option value="fixed">مبلغ ثابت</option><option value="days">أيام</option></select></label><label class="f"><span data-alab>المبلغ</span><input type="number" name="amount" min="0.01" step="0.01" required></label><label class="f" data-basisw hidden>يُحسب اليوم من<select name="basis"><option value="base">الأساسي</option><option value="both">الأساسي والحافز</option></select></label>`;
 async function rqCreate(type, done) {
-  if (!MGR_LABEL(type)) return requestForm(done, { type });
+  if (!MGR_LABEL(type)) return requestForm(done, { type, pickEmp: true });
   const people = await api('/colleagues').catch(() => []);
   const emp = `<label class="f full">الموظف<select name="user_id" required><option value="">— اختار —</option>${people.map((u) => `<option value="${u.id}">${esc(u.name)}${u.job_title ? ' — ' + esc(u.job_title) : ''}</option>`).join('')}</select></label>`;
   const dates = [...new Set(people.map((u) => u.department).filter(Boolean))], jobs = [...new Set(people.map((u) => u.job_title).filter(Boolean))];

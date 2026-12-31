@@ -56,7 +56,7 @@ app.get('/api/attendance', auth, need('attendance.view_all'), wrap(async (req, r
   const from = isDate(req.query.from) ? req.query.from : now.slice(0, 7) + '-01';
   const to = isDate(req.query.to) ? req.query.to : now;
   const uid = toId(req.query.user_id);
-  res.json(await db.all(`SELECT a.*, EXISTS(SELECT 1 FROM attendance_photos p WHERE p.attendance_id=a.id AND p.kind='in') AS in_photo, EXISTS(SELECT 1 FROM attendance_photos p WHERE p.attendance_id=a.id AND p.kind='out') AS out_photo, u.name AS user_name, ed.name AS edited_by_name FROM attendance a JOIN users u ON u.id=a.user_id LEFT JOIN users ed ON ed.id=a.edited_by
+  res.json(await db.all(`SELECT a.*, EXISTS(SELECT 1 FROM attendance_photos p WHERE p.attendance_id=a.id AND p.kind='in') AS in_photo, EXISTS(SELECT 1 FROM attendance_photos p WHERE p.attendance_id=a.id AND p.kind='out') AS out_photo, u.name AS user_name, u.department, u.job_title, u.location_ids, u.manager_id, m.name AS manager_name, u.shift_start, u.shift_end, u.username, u.phone, u.employee_code, ed.name AS edited_by_name FROM attendance a JOIN users u ON u.id=a.user_id LEFT JOIN users m ON m.id=u.manager_id LEFT JOIN users ed ON ed.id=a.edited_by
     WHERE a.date BETWEEN ? AND ? ${uid ? 'AND a.user_id=?' : ''} ORDER BY a.date DESC, u.name LIMIT 1000`, ...(uid ? [from, to, uid] : [from, to])));
 }));
 app.post('/api/attendance', auth, need('attendance.edit'), wrap(async (req, res) => {

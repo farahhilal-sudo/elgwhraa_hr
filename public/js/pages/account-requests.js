@@ -21,7 +21,9 @@ function reqTable(rows, manage) {
 }
 function requestForm(done, preset = {}) {
   const t = preset.date || todayStr();
+  const behalf = !!preset.pickEmp && has('requests.approve'); // المدير بيحدد الطلب لمين
   const o = modal(`<h3>طلب جديد</h3><form class="form" id="rf">
+    ${behalf ? `<label class="f full">الموظف (الطلب نيابةً عن)<select name="user_id" required><option value="">— اختار الموظف —</option><option value="${S.me.user.id}">لنفسي (${esc(S.me.user.name)})</option></select></label>` : ''}
     <label class="f full">نوع الطلب<select name="type">${Object.entries(OWN_TYPES()).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
     <label class="f">من تاريخ<input type="date" name="from_date" value="${t}" required></label>
     <label class="f" id="tod">إلى تاريخ<input type="date" name="to_date" value="${t}" required></label>
@@ -35,10 +37,11 @@ function requestForm(done, preset = {}) {
   const sync = () => { const h = ['overtime', 'permission'].includes(f.type.value), t = f.type.value; $('#hrs', o).hidden = !h; $('#amt', o).hidden = !['expense', 'loan'].includes(t); $('#ptn', o).hidden = !['shift_swap', 'leave_swap'].includes(t); $('#tod', o).hidden = h || ['attendance_edit', 'expense', 'loan', 'shift_swap'].includes(t); };
   api('/colleagues').then((l) => { $('select[name=partner]', o).innerHTML += l.map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join(''); }).catch(() => {});
   f.type.onchange = sync; sync();
+  if (behalf) api('/colleagues').then((l) => { f.elements.user_id.insertAdjacentHTML('beforeend', l.map((u) => `<option value="${u.id}">${esc(u.name)}${u.job_title ? ' — ' + esc(u.job_title) : ''}</option>`).join('')); }).catch((e) => toast(e.message, true));
   f.from_date.onchange = () => { if (f.to_date.value < f.from_date.value) f.to_date.value = f.from_date.value; };
   f.onsubmit = (e) => { e.preventDefault(); run($('.btn:not(.alt)', f), async () => {
     const pt = f.partner && f.partner.value ? { partner_id: Number(f.partner.value), partner_name: f.partner.selectedOptions[0].textContent } : {};
-    await api('/requests', 'POST', { type: f.type.value, from_date: f.from_date.value, to_date: f['to_date'].value, hours: f.hours.value, reason: f.reason.value, amount: f.amount.value || 0, meta: pt });
+    await api('/requests', 'POST', { type: f.type.value, from_date: f.from_date.value, to_date: f['to_date'].value, hours: f.hours.value, reason: f.reason.value, amount: f.amount.value || 0, meta: pt, user_id: behalf ? Number(f.elements.user_id.value) : undefined });
     o.close(); toast('تم إرسال الطلب'); done();
   }); };
 }

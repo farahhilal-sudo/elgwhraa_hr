@@ -23,4 +23,28 @@ function popMenu(btn, items) {
   m.querySelectorAll('button').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); close(); items[Number(b.dataset.i)].fn(); }));
   setTimeout(() => { document.addEventListener('click', close, true); window.addEventListener('scroll', close, true); });
 }
+/* زرار «اضف تصفيه»: قايمة بمربعات اختيار بتظهر/تخفي الفلاتر. items = [المفتاح, الاسم, سبب القفل (اختياري)] */
+const filterMenu = (items, show, country = []) => {
+  const row = ([k, l, off]) => `<label class="pfm-ck ${off ? 'off' : ''}" ${off ? `title="${off}"` : ''}><span>${l}</span><input type="checkbox" data-show="${k}" ${show[k] && !off ? 'checked' : ''} ${off ? 'disabled' : ''}><i></i></label>`;
+  return `<div class="pfm-wrap"><button class="pfm-btn" type="button" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg><span>اضف تصفيه</span><b></b></button><div class="pfm" hidden>${items.map(row).join('')}${country.length ? `<div class="pfm-h">حقول ذات صلة بالدولة</div>${country.map(row).join('')}` : ''}</div></div>`;
+};
+// لو القايمة هتخرج بره الشاشة من ناحية الشمال بنقلبها الناحية التانية
+function openFilterMenu(menu) {
+  menu.hidden = false; menu.style.insetInlineStart = menu.style.insetInlineEnd = '';
+  if (menu.getBoundingClientRect().left < 8) { menu.style.insetInlineStart = 'auto'; menu.style.insetInlineEnd = '0'; }
+}
+// إظهار/إخفاء عناصر data-w حسب الاختيار. onToggle(المفتاح, ظاهر) بيصفّر قيمة الفلتر المخفي
+function bindFilterMenu(root, show, onToggle) {
+  const btn = root.querySelector('.pfm-btn'), menu = root.querySelector('.pfm');
+  btn.onclick = () => { if (menu.hidden) openFilterMenu(menu); else menu.hidden = true; btn.setAttribute('aria-expanded', !menu.hidden); };
+  menu.querySelectorAll('[data-show]').forEach((c) => (c.onchange = () => {
+    const k = c.dataset.show; show[k] = c.checked;
+    root.querySelectorAll(`[data-w="${k}"]`).forEach((el) => (el.hidden = !c.checked));
+    onToggle(k, c.checked);
+  }));
+}
+const filterWrap = (show, k, html) => html.replace(/^<(\w+) /, `<$1 data-w="${k}" ${show[k] ? '' : 'hidden '}`);
+document.addEventListener('click', (e) => document.querySelectorAll('.pfm:not([hidden])').forEach((m) => { if (!m.parentElement.contains(e.target)) m.hidden = true; }));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.pfm').forEach((m) => (m.hidden = true)); });
+
 const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];

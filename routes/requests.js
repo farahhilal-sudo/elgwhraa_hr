@@ -140,7 +140,7 @@ app.get('/api/requests', auth, need('requests.view_all'), wrap(async (req, res) 
   if (types.length) { w.push(`r.type IN (${types.map(() => '?').join(',')})`); args.push(...types); }
   if (isDate(req.query.from)) { w.push('r.from_date>=?'); args.push(req.query.from); }
   if (isDate(req.query.to)) { w.push('r.from_date<=?'); args.push(req.query.to); }
-  res.json(await db.all(`SELECT r.*, u.name AS user_name, u.job_title, u.department, u.username, u.phone, u.location_ids, cb.name AS created_by_name
+  res.json(await db.all(`SELECT r.*, u.name AS user_name, u.job_title, u.department, u.username, u.phone, u.location_ids, ${can(req.user, 'employees.manage') ? 'u.national_id, ' : ''}cb.name AS created_by_name
     FROM requests r JOIN users u ON u.id=r.user_id LEFT JOIN users cb ON cb.id=r.created_by
     ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY r.id DESC LIMIT 1500`, ...args));
 }));

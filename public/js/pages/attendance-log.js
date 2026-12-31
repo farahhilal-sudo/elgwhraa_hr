@@ -3,45 +3,116 @@
 
 /* --- سجل الحضور للجميع --- */
 ATT_VIEWS.attendance = async (view) => {
-  const emps = has('employees.view') ? await api('/employees') : [];
-  const af = S.attf || {}; S.attf = null;
-  const first = af.from || thisMonth() + '-01';
-  view.innerHTML = `<div class="page-head"><h2>سجل الحضور</h2><div class="row noprint">${has('attendance.edit') ? '<button class="btn" id="man">+ تسجيل يدوي</button>' : ''}<button class="btn alt" id="exp">تصدير Excel</button></div></div>
-    <div class="card form" style="margin-bottom:12px;grid-template-columns:repeat(3,1fr)"><label class="f">من<input type="date" id="f1" value="${first}"></label><label class="f">إلى<input type="date" id="f2" value="${af.to || todayStr()}"></label>
-    <label class="f">الموظف<select id="f3"><option value="">الكل</option>${emps.filter((e) => !e.is_admin).map((e) => `<option value="${e.id}">${esc(e.name)}</option>`).join('')}</select></label></div><div id="al"></div>`;
-  let rows = [];
-  const load = async () => {
-    rows = await api(`/attendance?from=${$('#f1').value}&to=${$('#f2').value}&user_id=${$('#f3').value}`);
-    // لما تختار موظف: أيام الغياب والإجازات والعطلات بتظهر هي كمان عشان تتعدّل
-    const u = emps.find((e) => String(e.id) === $('#f3').value);
-    let extra = [];
-    if (u && $('#f1').value && $('#f2').value >= $('#f1').value) {
-      const from = daysBetween($('#f1').value, $('#f2').value) > 93 ? addDays($('#f2').value, -92) : $('#f1').value;
-      const sm = await api(`/employees/${u.id}/summary`);
-      extra = (await attDaysOf(u, from, $('#f2').value, rows, sm)).filter((x) => !(x.a && x.a.check_in));
-    }
-    const KIND = { abs: 'غائب', leave: 'إجازة', off: 'عطلة', wait: 'لم يسجل الحضور بعد' };
-    const dayRow = (x) => `<tr><td>${fmtDate(x.d)}</td><td>${esc(u.name)}</td><td colspan="6" class="${x.kind === 'abs' ? 'neg' : 'muted'}">${KIND[x.kind]}</td><td>${has('attendance.edit') ? `<button class="btn alt sm" data-day="${x.d}">تعديل</button>` : ''}</td></tr>`;
-    const list = [...rows.map((a) => ({ d: a.date, a })), ...extra.map((x) => ({ d: x.d, x }))].sort((p, q) => q.d.localeCompare(p.d));
-    $('#al').innerHTML = list.length ? `${u ? '' : '<div class="muted small" style="margin-bottom:8px">اختار موظف عشان تظهر أيام الغياب والإجازات وتعدّلها</div>'}<div class="tablewrap"><table><tr><th>اليوم</th><th>الموظف</th><th>حضور</th><th>انصراف</th><th>تأخير</th><th>مبكر</th><th>تطابق الوجه</th><th>الموقع</th><th></th></tr>
-      ${list.map(({ a, x }) => x ? dayRow(x) : `<tr><td>${fmtDate(a.date)}</td><td>${esc(a.user_name)}</td><td>${fmtTime(a.check_in)}</td><td>${fmtTime(a.check_out)}</td><td class="${a.late_minutes ? 'neg' : ''}">${a.late_minutes} د</td><td class="${a.early_minutes ? 'neg' : ''}">${a.early_minutes} د</td>
-      <td>${a.in_face != null ? (100 - Math.round(a.in_face * 100)) + '%' : (a.note ? 'يدوي' : '—')}</td><td>${a.in_loc ? esc(a.in_loc) + ' ' : ''}${a.in_lat != null ? `<a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${a.in_lat},${a.in_lng}">خريطة</a>` : '—'}</td>
-      <td>${has('attendance.edit') ? `<button class="btn alt sm" data-ed="${a.id}">تعديل</button> <button class="btn alt sm" data-rm="${a.id}">حذف</button>` : ''}</td></tr>`).join('')}</table></div>` : '<div class="card empty">لا توجد سجلات</div>';
-    view.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => manualAtt(emps, { user_id: u.id, date: b.dataset.day, id: null }, load)));
-    view.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { if (confirm('حذف السجل؟')) run(b, async () => { await api('/attendance/' + b.dataset.rm, 'DELETE'); load(); }); }));
-    view.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => { const a = rows.find((r) => r.id == b.dataset.ed); manualAtt(emps, a, load); }));
+  const [emps, locs, tpls] = await Promise.all([has('employees.view') ? api('/employees') : [], api('/locations').catch(() => []), api('/config/attlog_template').catch(() => [])]);
+  const SHOW = { emp: true, office: true, dept: true, job: false, mgr: false, sched: true, st: true, time: false, inloc: false, outloc: false, anyloc: false, extra: true };
+  const D = () => ({ tpl: '', q: '', from: thisMonth() + '-01', to: todayStr(), emp: '', office: '', dept: '', job: '', mgr: '', sched: '', st: '', t1: '', t2: '', inloc: '', outloc: '', anyloc: '', extra: '', show: { ...SHOW } });
+  const f = S.attlog = { ...D(), ...(S.attlog || {}) };
+  if (S.attf) { Object.assign(f, D(), S.attf); S.attf = null; } // جاي من «تقويم العمل» على يوم محدد
+  const CLEAR = { emp: ['emp'], office: ['office'], dept: ['dept'], job: ['job'], mgr: ['mgr'], sched: ['sched'], st: ['st'], time: ['t1', 't2'], inloc: ['inloc'], outloc: ['outloc'], anyloc: ['anyloc'], extra: ['extra'] };
+  const STS = [['ok', 'في الموعد'], ['late', 'متأخر'], ['early', 'انصراف مبكر'], ['noout', 'لم يسجل الانصراف'], ['abs', 'غائب (اختار موظف)'], ['leave', 'إجازة (اختار موظف)'], ['off', 'عطلة (اختار موظف)']];
+  const EXT = [['edited', 'معدّل بواسطة المدير'], ['face', 'ببصمة الوجه'], ['noted', 'فيه ملاحظة']];
+  const PAGE = 50;
+  let rows = [], extraRows = [], pageNo = 1, seq = 0;
+  const staff = emps.filter((e) => !e.is_admin && !e.pending);
+  const ids = (x) => { if (Array.isArray(x.location_ids)) return x.location_ids; try { return JSON.parse(x.location_ids || '[]'); } catch { return []; } };
+  const shiftKey = (x) => `${x.shift_start}-${x.shift_end}`;
+  // فلاتر الموظف نفسه (بتشتغل على السجلات وعلى التصدير). x = موظف أو سجل حضور
+  const person = (x, id, name, inLoc) => {
+    const q = f.q.trim().toLowerCase(), office = locs.find((l) => String(l.id) === f.office);
+    return (!f.emp || String(id) === f.emp) && (!office || ids(x).includes(office.id) || inLoc === office.name) && (!f.dept || x.department === f.dept) && (!f.job || x.job_title === f.job)
+      && (!f.mgr || String(x.manager_id) === f.mgr) && (!f.sched || shiftKey(x) === f.sched) && (!q || [name, x.employee_code, x.phone, x.username].some((v) => String(v || '').toLowerCase().includes(q)));
   };
-  ['f1', 'f2', 'f3'].forEach((i) => ($('#' + i).onchange = load));
-  if ($('#man')) $('#man').onclick = () => manualAtt(emps, null, load);
-  $('#exp').onclick = (e) => run(e.currentTarget, async () => {
-    let from = $('#f1').value, to = $('#f2').value;
-    if (!from || !to || to < from) throw new Error('حدد فترة صحيحة');
-    if (daysBetween(from, to) > 93) from = addDays(to, -92);
-    const sel = $('#f3').value, list = emps.filter((x) => !x.is_admin && !x.pending && (sel ? String(x.id) === sel : x.active));
-    if (!list.length) throw new Error('لا يوجد موظفون للتصدير');
-    await exportAttHistory(list, from, to);
-  });
-  load();
+  const hm = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: TZ }) : '');
+  const match = (a) => {
+    const t = hm(a.check_in);
+    const st = { '': true, ok: !!a.check_in && !a.late_minutes && !a.early_minutes, late: a.late_minutes > 0, early: a.early_minutes > 0, noout: !!a.check_in && !a.check_out };
+    const ex = { '': true, edited: !!a.edited_by, face: a.in_face != null, noted: !!a.note };
+    return person(a, a.user_id, a.user_name, a.in_loc) && !!st[f.st] && ex[f.extra] && (!f.t1 || (t && t >= f.t1)) && (!f.t2 || (t && t <= f.t2))
+      && (!f.inloc || a.in_loc === f.inloc) && (!f.outloc || a.out_loc === f.outloc) && (!f.anyloc || a.in_loc === f.anyloc || a.out_loc === f.anyloc);
+  };
+  const KIND = { abs: 'غائب', leave: 'إجازة', off: 'عطلة', wait: 'لم يسجل الحضور بعد' };
+  const options = () => {
+    const src = [...staff, ...rows], uniq = (fn) => [...new Set(src.map(fn).filter(Boolean))].sort();
+    const people = new Map([...staff.map((e) => [e.id, e.name]), ...rows.map((r) => [r.user_id, r.user_name])]);
+    const mgrs = new Map([...rows.filter((r) => r.manager_id).map((r) => [r.manager_id, r.manager_name]), ...staff.filter((e) => e.manager_id).map((e) => [e.manager_id, (emps.find((m) => m.id === e.manager_id) || {}).name])].filter((x) => x[1]));
+    const sched = uniq((x) => (x.shift_start ? shiftKey(x) : '')).map((k) => [k, k.split('-').map(fmt12).join(' - ')]);
+    const places = [...new Set([...locs.map((l) => l.name), ...rows.flatMap((r) => [r.in_loc, r.out_loc])].filter(Boolean))];
+    return { emp: [...people], office: locs.map((l) => [l.id, l.name]), dept: uniq((x) => x.department), job: uniq((x) => x.job_title), mgr: [...mgrs], sched, st: STS, inloc: places, outloc: places, anyloc: places, extra: EXT };
+  };
+  const PH = { emp: ['user', 'الموظفين'], office: ['building', 'المكتب'], dept: ['building', 'القسم'], job: ['user', 'المنصب'], mgr: ['user', 'المدير'], sched: ['clock', 'مواعيد العمل'], st: ['menu', 'الحالة'], inloc: ['building', 'موقع تسجيل الدخول'], outloc: ['building', 'موقع تسجيل الانصراف'], anyloc: ['building', 'موقع الدخول/الخروج'], extra: ['filter', 'مرشح إضافي'] };
+  const paintList = () => {
+    const list = [...rows.filter(match).map((a) => ({ d: a.date, a })), ...extraRows.filter((x) => (!f.st || f.st === x.kind) && person(x.u, x.u.id, x.u.name) && !f.t1 && !f.t2 && !f.inloc && !f.outloc && !f.anyloc && !f.extra).map((x) => ({ d: x.d, x }))].sort((p, q) => q.d.localeCompare(p.d));
+    const pages = Math.max(1, Math.ceil(list.length / PAGE)); pageNo = Math.min(pageNo, pages);
+    const dayRow = (x) => `<tr><td>${fmtDate(x.d)}</td><td>${esc(x.u.name)}</td><td colspan="6" class="${x.kind === 'abs' ? 'neg' : 'muted'}">${KIND[x.kind]}</td><td>${has('attendance.edit') ? `<button class="btn alt sm" data-day="${x.d}">تعديل</button>` : ''}</td></tr>`;
+    $('#al', view).innerHTML = (rows.length >= 1000 ? '<div class="muted small neg" style="margin-bottom:8px">الفترة كبيرة: معروض أحدث 1000 سجل بس. صغّر الفترة أو اختار موظف.</div>' : '')
+      + (f.emp ? '' : '<div class="muted small" style="margin-bottom:8px">اختار موظف عشان تظهر أيام الغياب والإجازات وتعدّلها</div>')
+      + (list.length ? `<div class="tablewrap"><table><tr><th>اليوم</th><th>الموظف</th><th>حضور</th><th>انصراف</th><th>تأخير</th><th>مبكر</th><th>تطابق الوجه</th><th>الموقع</th><th></th></tr>
+      ${list.slice((pageNo - 1) * PAGE, pageNo * PAGE).map(({ a, x }) => x ? dayRow(x) : `<tr><td>${fmtDate(a.date)}</td><td>${esc(a.user_name)}</td><td>${fmtTime(a.check_in)}</td><td>${fmtTime(a.check_out)}</td><td class="${a.late_minutes ? 'neg' : ''}">${a.late_minutes} د</td><td class="${a.early_minutes ? 'neg' : ''}">${a.early_minutes} د</td>
+      <td>${a.in_face != null ? (100 - Math.round(a.in_face * 100)) + '%' : (a.note ? 'يدوي' : '—')}</td><td>${a.in_loc ? esc(a.in_loc) + ' ' : ''}${a.in_lat != null ? `<a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${a.in_lat},${a.in_lng}">خريطة</a>` : '—'}</td>
+      <td>${has('attendance.edit') ? `<button class="btn alt sm" data-ed="${a.id}">تعديل</button> <button class="btn alt sm" data-rm="${a.id}">حذف</button>` : ''}</td></tr>`).join('')}</table></div>
+      <div class="pager"><span class="muted small">${list.length} سجل · صفحة ${pageNo} من ${pages}</span> <button class="btn alt sm" id="prev" ${pageNo === 1 ? 'disabled' : ''}>السابق</button> <button class="btn alt sm" id="next" ${pageNo === pages ? 'disabled' : ''}>التالي</button></div>` : '<div class="card empty">لا توجد سجلات بالمرشحات دي</div>');
+    if ($('#prev', view)) { $('#prev', view).onclick = () => { pageNo--; paintList(); }; $('#next', view).onclick = () => { pageNo++; paintList(); }; }
+    view.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => manualAtt(emps, { user_id: Number(f.emp), date: b.dataset.day, id: null }, load)));
+    view.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { if (confirm('حذف السجل؟')) run(b, async () => { await api('/attendance/' + b.dataset.rm, 'DELETE'); load(); }); }));
+    view.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => manualAtt(emps, rows.find((r) => r.id == b.dataset.ed), load)));
+  };
+  const load = async () => {
+    const mine = ++seq;
+    try {
+      const got = await api(`/attendance?from=${f.from}&to=${f.to}&user_id=${f.emp}`);
+      // لما تختار موظف: أيام الغياب والإجازات والعطلات بتظهر هي كمان عشان تتعدّل
+      const u = emps.find((e) => String(e.id) === f.emp);
+      let extra = [];
+      if (u && f.from && f.to >= f.from) {
+        const from = daysBetween(f.from, f.to) > 93 ? addDays(f.to, -92) : f.from;
+        const sm = await api(`/employees/${u.id}/summary`);
+        extra = (await attDaysOf(u, from, f.to, got, sm)).filter((x) => !(x.a && x.a.check_in)).map((x) => ({ ...x, u }));
+      }
+      if (mine !== seq) return; // رد قديم وصل متأخر
+      rows = got; extraRows = extra; paint();
+    } catch (e) { if (mine === seq) toast(e.message, true); }
+  };
+  const paint = () => {
+    const o = options(), w = (k, html) => filterWrap(f.show, k, html);
+    const sel = (k) => w(k, selBox(k, PH[k][0], PH[k][1], o[k], f[k]));
+    const menuOpen = !!view.querySelector('#afil .pfm:not([hidden])');
+    $('#afil', view).innerHTML = `<div class="frow2">${selBox('tpl', 'filter', 'حدد القالب', tpls.map((t) => [t.id, t.name]), f.tpl)}${has('attendance.edit') ? '<button class="btn alt sm hk" id="tsv">حفظ كنموذج</button>' : ''}
+        <label class="fs wide">${ico('search')}<input data-f="q" placeholder="كود الموظف / الهاتف" value="${esc(f.q)}" autocomplete="off"></label>${dtBox('from', f.from)}${dtBox('to', f.to)}${sel('emp')}</div>
+      <div class="frow2">${['office', 'dept', 'job', 'mgr', 'sched', 'st', 'inloc', 'outloc', 'anyloc', 'extra'].map(sel).join('')}
+        ${w('time', `<label class="dt">من الساعة<input type="time" data-f="t1" value="${f.t1}"></label>`)}${w('time', `<label class="dt">إلى الساعة<input type="time" data-f="t2" value="${f.t2}"></label>`)}</div>
+      <div class="frow2 noprint">${filterMenu([['emp', 'تصفية حسب الموظفين'], ['office', 'التصفية حسب المكاتب'], ['dept', 'التصفية حسب الإدارات'], ['job', 'تصفية حسب المنصب'], ['mgr', 'تصفية حسب المديرين'], ['sched', 'تصفية حسب توقيت العمل'], ['st', 'التصفية حسب الحالة'], ['time', 'تصفية حسب التاريخ والوقت'], ['inloc', 'تصفية حسب موقع تسجيل الدخول'], ['outloc', 'تصفية حسب موقع تسجيل انصراف'], ['anyloc', 'تصفية حسب موقع تسجيل الدخول/الخروج'], ['extra', 'مرشح إضافي']], f.show)}
+        ${has('attendance.edit') ? `<button class="btn" id="man">${ico('plus')} إضافة تسجيل الدخول</button>` : ''}${exportCsvBtn('exp')}<button class="link rs" id="reset">${ico('filter')} إعادة تعيين المرشحات</button></div>`;
+    bind(); paintList();
+    if (menuOpen) openFilterMenu($('#afil .pfm', view));
+  };
+  const bind = () => {
+    const root = $('#afil', view);
+    root.querySelectorAll('[data-f]').forEach((el) => (el[el.dataset.f === 'q' ? 'oninput' : 'onchange'] = () => {
+      const k = el.dataset.f; pageNo = 1;
+      if (k === 'tpl') { const t = tpls.find((x) => String(x.id) === el.value); let s = {}; try { s = JSON.parse((t || {}).filters || '{}'); } catch { /* تجاهل */ } Object.assign(f, D(), s, { tpl: el.value }); load(); return; }
+      f[k] = el.value; const box = el.closest('.sel2'); if (box) box.classList.toggle('ph', !el.value);
+      if (['from', 'to', 'emp'].includes(k)) load(); else paintList();
+    }));
+    bindFilterMenu(root, f.show, (k, on) => {
+      if (on) return;
+      CLEAR[k].forEach((x) => { f[x] = ''; const el = root.querySelector(`[data-f="${x}"]`); if (el) el.value = ''; });
+      pageNo = 1; if (k === 'emp') load(); else paintList();
+    });
+    $('#reset', view).onclick = () => { Object.assign(f, D()); pageNo = 1; load(); };
+    if ($('#man', view)) $('#man', view).onclick = () => manualAtt(emps, null, load);
+    if ($('#tsv', view)) $('#tsv', view).onclick = () => { const n = prompt('اسم القالب'); if (!n) return; const { tpl, ...rest } = f; run(null, async () => { const r = await api('/config/attlog_template', 'POST', { name: n, filters: JSON.stringify(rest) }); tpls.push({ id: r.id, name: n, filters: JSON.stringify(rest) }); f.tpl = String(r.id); toast('تم حفظ القالب'); paint(); }); };
+    $('#exp', view).onclick = (e) => run(e.currentTarget, async () => {
+      let from = f.from; const to = f.to;
+      if (!from || !to || to < from) throw new Error('حدد فترة صحيحة');
+      if (daysBetween(from, to) > 93) from = addDays(to, -92);
+      const list = staff.filter((x) => (f.emp || x.active) && person(x, x.id, x.name));
+      if (!list.length) throw new Error('لا يوجد موظفون للتصدير');
+      await exportAttHistory(list, from, to);
+    });
+  };
+  view.innerHTML = '<div class="efil" id="afil"></div><div id="al"><div class="empty"><span class="spin"></span></div></div>';
+  paint(); $('#al', view).innerHTML = '<div class="empty"><span class="spin"></span></div>';
+  await load();
 };
 const locBox = (a, kind) => {
   const has = hasLL(a, kind), ph = !!a[kind + '_photo'];

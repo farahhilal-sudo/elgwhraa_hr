@@ -33,3 +33,46 @@
 .pgs { display: flex; gap: 6px; } .pgs button { min-width: 32px; height: 32px; border-radius: 9px; border: 1px solid var(--line); background: #fff; font-family: inherit; font-size: 12px; cursor: pointer; }
 .pgs button.on { background: #f2c811; border-color: #f2c811; color: #fff; } .pgs button:disabled { opacity: .4; cursor: not-allowed; }
 @media print { .pf-act, .pgbar { display: none; } }
+
+/* ---- زرار «اضف تصفيه» وقايمته (شكل موارد) ---- */
+.pay2 .pf-row [hidden], .pay2 .pfm[hidden] { display: none; }
+.pfm-wrap { position: relative; }
+.pfm-btn { height: 38px; min-width: 150px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; border: 1.5px solid #1ca3dc; border-radius: 10px; background: #f2fbff; color: #0b8ec6; font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.pfm-btn svg { width: 16px; height: 16px; }
+.pfm-btn b { width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); margin-inline-start: auto; }
+.pfm { position: absolute; top: calc(100% + 6px); inset-inline-start: 0; z-index: 30; width: 290px; max-width: 86vw; max-height: 70vh; overflow-y: auto; background: #fff; border-radius: 12px; box-shadow: 0 8px 28px rgba(20, 40, 70, .18); padding: 8px; }
+.pfm label { position: relative; display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 6px; border-radius: 8px; font-size: 12.5px; font-weight: 600; color: #333; cursor: pointer; }
+.pfm label:hover { background: #f3f9fd; }
+.pfm label.off { opacity: .5; cursor: not-allowed; }
+.pfm input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.pfm input:focus-visible + i { outline: 2px solid #0b8ec6; outline-offset: 2px; }
+.pfm i { flex: none; position: relative; display: inline-block; }
+.pfm-ck { justify-content: flex-start; }
+.pfm-ck i { width: 18px; height: 18px; border: 1.5px solid #c9d0da; border-radius: 5px; background: #fff; }
+.pfm-ck input:checked + i { background: #1ca3dc; border-color: #1ca3dc; }
+.pfm-ck input:checked + i::after { content: ''; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.pfm-ck span { order: 2; }
+.pfm-sw i { width: 38px; height: 20px; border-radius: 20px; background: #cfd6de; transition: background .15s; }
+.pfm-sw i::after { content: ''; position: absolute; top: 3px; right: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: right .15s; }
+.pfm-sw input:checked + i { background: #1ca3dc; }
+.pfm-sw input:checked + i::after { right: 21px; }
+
+/* ---- كروت الإجماليات (شكل موارد) ---- */
+.pcards { display: grid; gap: 8px; margin-bottom: 10px; }
+.pcards.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pcards.c5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pc { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 52px; padding: 10px 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.pc-ic { display: inline-flex; color: var(--c); } .pc-ic svg { width: 24px; height: 24px; }
+.pc-l { font-size: 12.5px; font-weight: 700; color: #2b2f36; }
+.pc-v { margin-inline-start: auto; font-size: 11px; color: var(--v, #16181d); white-space: nowrap; }
+.pc-v b { font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.pc-net { --c: #22a95a; --v: #22a95a; } .pc-paid { --c: #1ca3dc; --v: #1ca3dc; } .pc-wait { --c: #f0a020; }
+.pc-al { --c: #22a95a; --v: #22a95a; } .pc-ot { --c: #1ca3dc; --v: #1ca3dc; } .pc-pen { --c: #e5483f; } .pc-bo { --c: #22a95a; } .pc-ded { --c: #e5483f; }
+@media (max-width: 1200px) { .pcards.c5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .pcards.c3 { grid-template-columns: 1fr; } .pcards.c5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media print { .pfm-wrap { display: none; } }
+
+.pfm[hidden], .efil [data-w][hidden] { display: none !important; }
+.pfm-h { padding: 10px 6px 4px; margin-top: 4px; border-top: 1px solid #eef1f4; font-size: 11px; font-weight: 700; color: #8b95a1; }
+.pfm-btn > span { flex: none; }
+.efil .sel2 > .ico ~ select { padding-inline-start: 34px !important; } /* النص ما يركبش على الأيقونة */

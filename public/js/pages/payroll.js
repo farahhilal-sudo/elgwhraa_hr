@@ -3,44 +3,98 @@
 
 /* --- المرتبات (المالية) --- */
 
+// أيقونات زرار التصفية وكروت الإجماليات
+const pSvg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const PIC = {
+  funnel: pSvg('<path d="M3 5h18l-7 8v6l-4-2v-4z" fill="currentColor"/>'),
+  net: pSvg('<path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11"/><path d="m9 14 2 2 4-4"/>'),
+  paid: pSvg('<rect x="2" y="6" width="20" height="12" rx="3"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>'),
+  wait: pSvg('<ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v5c0 1.7 2.7 3 6 3s6-1.3 6-3V7"/><path d="M9 15v2c0 1.7 2.7 3 6 3s6-1.3 6-3v-5c0-1.4-1.8-2.5-4.3-2.9"/>'),
+  al: pSvg('<path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h11"/><path d="M15 14h5"/>'),
+  ot: pSvg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  pen: pSvg('<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>'),
+  bo: pSvg('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'),
+  ded: pSvg('<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>'),
+};
+
 PAGES.payroll = async (view) => {
   const cur = S.paym || thisMonth();
   const [yy, mm] = cur.split('-');
   const nowY = Number(thisMonth().slice(0, 4));
-  const f = S.payf = S.payf || { emp: '', dept: '', q: '', paid: 'unpaid' };
+  const f = S.payf = S.payf || { emp: '', dept: '', office: '', q: '', paid: 'unpaid', close: false };
   const sel = S.paysel = S.paysel || new Set(); let pageNo = 1;
+  const show = f.show = f.show || {};
+  const on = (k) => show[k] !== false;
+  const hid = (k) => (on(k) ? '' : 'hidden');
+  const opt = (k, l) => `<label class="pfm-ck"><span>${l}</span><input type="checkbox" data-show="${k}" ${on(k) ? 'checked' : ''}><i></i></label>`;
   view.innerHTML = `${financeTabs('payroll')}
     <div class="pay2 pfilters"><div class="pf-row">
-      <select id="pmo">${MONTHS_AR.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}" ${Number(mm) === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select>
-      <select id="pyr">${[nowY - 2, nowY - 1, nowY, nowY + 1].map((y) => `<option ${Number(yy) === y ? 'selected' : ''}>${y}</option>`).join('')}</select>
-      <select id="pcur"><option value="">العملات</option><option value="EGP">جنيه مصري</option></select>
-      <select id="pdep"></select>
-      <select id="ppaid"><option value="">كل الحالات</option><option value="unpaid">غير مدفوع</option><option value="paid">مدفوع</option><option value="locked">مقفول</option></select>
-      <select id="pemp"></select>
-      <button class="btn alt pf-add" id="padd" type="button">${ico('search')} اضف تصفيه</button>
-      <label class="fsearch pf-q" id="pqw" ${f.q ? '' : 'hidden'}>${ico('search')}<input id="pq" placeholder="اسم الموظف" value="${esc(f.q)}"></label></div>
-    <div class="pf-act noprint"><button class="btn" id="payall" disabled>${ico('check')} إتمام عملية الدفع</button><button class="btn alt" id="lockall" disabled>${ico('shield')} قفل الدفع</button><button class="btn alt" id="exp">${ico('download')} تصدير تقرير المرتبات</button><button class="btn alt" id="expi" disabled>${ico('download')} تصدير مفردات المرتب</button><button class="link" id="prst">${ico('search')} إعادة تعيين المرشحات</button><button class="btn alt" id="prt">${ico('print')} طباعة</button>
-      <span class="muted small" id="pnote" style="margin-inline-start:auto"></span></div></div><div id="pt"></div>`;
+      <label class="fsearch pf-q" data-f="emp" ${hid('emp')}>${ico('search')}<input id="pq" placeholder="اسم الموظف / الكود" value="${esc(f.q)}"></label>
+      <select id="pyr" data-f="year" ${hid('year')}>${[nowY - 2, nowY - 1, nowY, nowY + 1].map((y) => `<option ${Number(yy) === y ? 'selected' : ''}>${y}</option>`).join('')}</select>
+      <select id="pmo" data-f="month" ${hid('month')}>${MONTHS_AR.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}" ${Number(mm) === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select>
+      <select id="poff" data-f="office" ${hid('office')}></select>
+      <select id="pcur" data-f="cur" ${hid('cur')}><option value="">كل العملات</option><option value="EGP">جنيه مصري</option></select>
+      <select id="pdep" data-f="dept" ${hid('dept')}></select>
+      <select id="ppaid" data-f="paid" ${hid('paid')}><option value="">كل الحالات</option><option value="unpaid">غير مدفوع</option><option value="paid">مدفوع</option><option value="locked">مقفول</option></select>
+      <select id="pemp" data-f="emp" ${hid('emp')}></select></div>
+    <div class="pf-act noprint">
+      <div class="pfm-wrap"><button class="pfm-btn" id="padd" type="button" aria-expanded="false">${PIC.funnel}<span>اضف تصفيه</span><b></b></button>
+        <div class="pfm" id="pfm" hidden>${opt('year', 'التصفية حسب السنة')}${opt('month', 'التصفية حسب الشهر')}${opt('office', 'التصفية حسب المكاتب')}${opt('cur', 'التصفية حسب العملات')}${opt('dept', 'التصفية حسب الإدارات')}${opt('paid', 'التصفية حسب الحالة')}${opt('emp', 'التصفية حسب الموظف')}
+          <label class="pfm-ck off" title="المرتبات في النظام شهرية"><span>التصفية حسب الأسبوع</span><input type="checkbox" disabled><i></i></label>
+          <label class="pfm-sw"><input type="checkbox" id="pclose" ${f.close ? 'checked' : ''}><i></i><span>عرض كشوفات المرتبات الشهرية</span></label>
+          <label class="pfm-sw off" title="غير متاح: لا يوجد موظفين مُدارين من الخارج"><input type="checkbox" disabled><i></i><span>إظهار الموظفين المُدارين من الخارج</span></label></div></div>
+      <button class="link" id="prst">${ico('search')} إعادة تعيين المرشحات</button><button class="btn alt" id="expi" disabled>${ico('download')} تصدير مفردات المرتب</button><button class="btn alt" id="exp">${ico('download')} تصدير تقرير المرتبات</button><button class="btn alt" id="lockall" disabled>${ico('shield')} قفل الدفع</button><button class="btn" id="payall" disabled>${ico('check')} إتمام عملية الدفع</button><button class="btn alt" id="prt">${ico('print')} طباعة</button>
+      <span class="muted small" id="pnote" style="margin-inline-start:auto"></span></div></div><div id="pcards" class="pay2"></div><div id="pt"></div>`;
   bindTabs(view, (t) => go(t));
   let data;
   const reload = () => { S.paym = `${$('#pyr').value}-${$('#pmo').value}`; PAGES.payroll(view); };
   $('#pmo').onchange = reload; $('#pyr').onchange = reload;
   $('#prt').onclick = () => print();
   const load = async () => {
-    data = await api('/payroll?month=' + cur);
+    data = await api(`/payroll?month=${cur}${f.close ? '&close=1' : ''}`);
     const depts = [...new Set(data.rows.map((r) => r.department).filter(Boolean))];
     $('#pemp').innerHTML = `<option value="">اختر الموظف</option>${data.rows.map((r) => `<option value="${r.user_id}" ${String(f.emp) === String(r.user_id) ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}`;
     $('#pdep').innerHTML = `<option value="">تحديد القسم</option>${depts.map((d) => `<option ${f.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}`;
+    const offs = [...new Set(data.rows.flatMap((r) => (r.office || '').split('، ')).filter(Boolean))];
+    $('#poff').innerHTML = `<option value="">جميع المكاتب</option>${offs.map((o) => `<option ${f.office === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}`;
+    $('#poff').onchange = () => { f.office = $('#poff').value; pageNo = 1; draw(); };
     $('#ppaid').value = f.paid; $('#ppaid').onchange = () => { f.paid = $('#ppaid').value; pageNo = 1; draw(); };
-    $('#padd').onclick = () => { $('#pqw').hidden = false; $('#pq').focus(); };
-    $('#prst').onclick = () => { Object.assign(f, { emp: '', dept: '', q: '', paid: '' }); sel.clear(); pageNo = 1; PAGES.payroll(view); };
+    const menu = $('#pfm'), btn = $('#padd');
+    const openMenu = (o) => { menu.hidden = !o; btn.setAttribute('aria-expanded', o); };
+    btn.onclick = () => openMenu(menu.hidden);
+    // الضغط بره القايمة أو Esc بيقفلها (المستمعين بيتشالوا لما الصفحة تترسم من جديد)
+    if (PAGES.payroll.ac) PAGES.payroll.ac.abort();
+    const { signal } = (PAGES.payroll.ac = new AbortController());
+    document.addEventListener('click', (e) => { if (!e.target.closest('.pfm-wrap')) openMenu(false); }, { signal });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') openMenu(false); }, { signal });
+    // إخفاء أي فلتر بيلغي قيمته عشان ما يفضلش مفلتر من غير ما يبان
+    menu.querySelectorAll('[data-show]').forEach((c) => (c.onchange = () => {
+      const k = c.dataset.show; show[k] = c.checked;
+      view.querySelectorAll(`[data-f="${k}"]`).forEach((el) => (el.hidden = !c.checked));
+      if (!c.checked) {
+        if (k === 'emp') { f.emp = f.q = ''; $('#pemp').value = $('#pq').value = ''; }
+        if (k === 'dept') { f.dept = ''; $('#pdep').value = ''; }
+        if (k === 'office') { f.office = ''; $('#poff').value = ''; }
+        if (k === 'paid') { f.paid = ''; $('#ppaid').value = ''; }
+        pageNo = 1; draw();
+      }
+    }));
+    // «عرض كشوفات المرتبات الشهرية»: تصفية الشهر — بتشتغل على الشهر الحالي
+    $('#pclose').onchange = async (e) => {
+      f.close = e.target.checked; openMenu(false);
+      if (f.close && cur !== thisMonth()) { S.paym = thisMonth(); return PAGES.payroll(view); }
+      await load();
+    };
+    $('#prst').onclick = () => { Object.assign(f, { emp: '', dept: '', office: '', q: '', paid: '', close: false, show: {} }); sel.clear(); pageNo = 1; PAGES.payroll(view); };
     $('#pemp').onchange = () => { f.emp = $('#pemp').value; pageNo = 1; draw(); }; $('#pdep').onchange = () => { f.dept = $('#pdep').value; pageNo = 1; draw(); };
     $('#pq').oninput = () => { f.q = $('#pq').value; pageNo = 1; draw(); };
     draw();
   };
   const draw = () => {
     const q = f.q.trim().toLowerCase();
-    const rows = data.rows.filter((r) => (!f.emp || String(r.user_id) === String(f.emp)) && (!f.dept || r.department === f.dept) && (!q || r.name.toLowerCase().includes(q)) && (!f.paid || (f.paid === 'paid' ? !!r.paid : f.paid === 'locked' ? !!r.locked && !r.paid : !r.paid)));
+    const base = data.rows.filter((r) => (!f.emp || String(r.user_id) === String(f.emp)) && (!f.dept || r.department === f.dept) && (!f.office || (r.office || '').split('، ').includes(f.office)) && (!q || r.name.toLowerCase().includes(q) || String(r.employee_code || '').toLowerCase().includes(q)));
+    const rows = base.filter((r) => !f.paid || (f.paid === 'paid' ? !!r.paid : f.paid === 'locked' ? !!r.locked && !r.paid : !r.paid));
+    const canPay = data.ended || data.close;
     const tot = (k) => rows.reduce((x, r) => x + (r[k] || 0), 0);
     const info = (k, r) => ` <button type="button" class="infob noprint" data-inf="${k}:${r.user_id}" title="عرض التفاصيل" aria-label="عرض التفاصيل">!</button>`;
     const earned = (r) => round2c(r.accrued_basic + r.accrued_allowances);
@@ -49,6 +103,11 @@ PAGES.payroll = async (view) => {
     const otherAmt = (r) => round2c(mk(r, 'other') + (r.loan_deduction || 0) + (r.unpaid_deduction || 0));
     const canAdj = (r) => has('payroll.manage') && !r.paid;
     const pen = (r, cat) => `${money(cat === 'other' ? otherAmt(r) : mk(r, cat))}${cat === 'other' && otherAmt(r) > 0 ? info('oth', r) : ''}${canAdj(r) ? ` <button type="button" class="pencil noprint" data-cat="${cat}:${r.user_id}" title="إضافة خصم" aria-label="إضافة خصم">${ico('edit')}</button>` : ''}`;
+    // كروت الإجماليات: على كل المرشحات ما عدا «الحالة» عشان المدفوع وقيد الانتظار يبانوا مع بعض
+    const sum = (fn) => round2c(base.reduce((t, r) => t + (fn(r) || 0), 0));
+    const card = (k, label, v) => `<div class="pc pc-${k}"><span class="pc-ic">${PIC[k]}</span><span class="pc-l">${label}</span><span class="pc-v"><b>${Number(v.toFixed(2))}</b> جنيه مصري</span></div>`;
+    $('#pcards').innerHTML = `<div class="pcards c3">${card('net', 'صافي المدفوعات الإجمالي', sum((r) => r.net))}${card('paid', 'إجمالي المدفوعات', sum((r) => (r.paid ? r.net : 0)))}${card('wait', 'عمليات الدفع قيد الانتظار', sum((r) => (r.paid ? 0 : r.net)))}</div>
+      <div class="pcards c5">${card('al', 'البدلات', sum((r) => r.accrued_allowances))}${card('ot', 'الوقت الإضافي', sum((r) => r.overtime_pay))}${card('pen', 'الجزاءات', sum(penAll))}${card('bo', 'العلاوات', sum((r) => r.bonuses))}${card('ded', 'الخصومات', sum((r) => mk(r, 'social') + mk(r, 'medical') + mk(r, 'tax') + otherAmt(r)))}</div>`;
     const cols = [
       ['الأساسي', 'tb', (r) => money(r.accrued_basic), () => money(tot('accrued_basic'))],
       ['البدلات', 'tb', (r) => money(r.accrued_allowances), () => money(tot('accrued_allowances')), (r) => `${money(r.accrued_allowances)}${r.allowances > 0 ? info('al', r) : ''}`],
@@ -63,21 +122,22 @@ PAGES.payroll = async (view) => {
       ['أخرى', 'tp', (r) => money(otherAmt(r)), () => money(rows.reduce((x, r) => x + otherAmt(r), 0)), (r) => pen(r, 'other')],
       ['مستحق الدفع', 'tw', (r) => money(r.net), () => money(tot('net'))],
       ['قيد الانتظار', 'tw', (r) => moneyInt(r.paid ? 0 : r.net), () => moneyInt(rows.reduce((x, r) => x + (r.paid ? 0 : r.net), 0))],
-      ['مدفوع', 'tw', (r) => money(r.paid ? r.net : 0), () => money(rows.reduce((x, r) => x + (r.paid ? r.net : 0), 0)), (r) => `${money(r.paid ? r.net : 0)}${has('payroll.manage') && !r.paid && data.ended ? ` <button type="button" class="pencil noprint" data-pay="${r.user_id}" title="تسجيل الدفع" aria-label="تسجيل الدفع">${ico('edit')}</button>` : ''}`],
+      ['مدفوع', 'tw', (r) => money(r.paid ? r.net : 0), () => money(rows.reduce((x, r) => x + (r.paid ? r.net : 0), 0)), (r) => `${money(r.paid ? r.net : 0)}${has('payroll.manage') && !r.paid && canPay ? ` <button type="button" class="pencil noprint" data-pay="${r.user_id}" title="تسجيل الدفع" aria-label="تسجيل الدفع">${ico('edit')}</button>` : ''}`],
     ];
-    $('#pnote').textContent = `${MONTHS_AR[Number(mm) - 1]} ${yy} · محسوب لحد ${data.month === thisMonth() ? 'اليوم' : 'نهاية الشهر'}`;
+    $('#pnote').textContent = `${MONTHS_AR[Number(mm) - 1]} ${yy} · ${data.close ? 'تصفية الشهر كامل (كأنه اتقفل النهارده)' : `محسوب لحد ${data.month === thisMonth() ? 'اليوم' : 'نهاية الشهر'}`}`;
     const PS = 10, pages = Math.max(1, Math.ceil(rows.length / PS)); if (pageNo > pages) pageNo = pages;
     const pr = rows.slice((pageNo - 1) * PS, pageNo * PS), allOn = rows.length && rows.every((r) => sel.has(r.user_id));
     const stb = (r) => (r.paid ? '<span class="pbadge ok">مدفوع</span>' : r.locked ? '<span class="pbadge lk">مقفول</span>' : '');
-    const acts = (r) => `<div class="noprint pact3"><button class="link" data-sl="${r.user_id}">تفاصيل</button>${has('payroll.manage') && !r.paid && !r.locked ? `<button class="link" data-adj="${r.user_id}">+ بند</button>` : ''}${has('payroll.manage') && r.locked && !r.paid ? `<button class="link" data-unlock="${r.user_id}">فتح القفل</button>` : ''}${has('payroll.manage') && !r.paid && data.ended ? `<button class="link" data-pay="${r.user_id}">دفع</button>` : ''}${S.me.user.is_admin && r.paid ? `<button class="link" data-unpay="${r.user_id}">إلغاء الصرف</button>` : ''}</div>`;
+    const acts = (r) => `<div class="noprint pact3"><button class="link" data-sl="${r.user_id}">تفاصيل</button>${has('payroll.manage') && !r.paid && !r.locked ? `<button class="link" data-adj="${r.user_id}">+ بند</button>` : ''}${has('payroll.manage') && r.locked && !r.paid ? `<button class="link" data-unlock="${r.user_id}">فتح القفل</button>` : ''}${has('payroll.manage') && !r.paid && canPay ? `<button class="link" data-pay="${r.user_id}">دفع</button>` : ''}${S.me.user.is_admin && r.paid ? `<button class="link" data-unpay="${r.user_id}">إلغاء الصرف</button>` : ''}</div>`;
     $('#pt').innerHTML = `<div class="pay2 ptbox"><div class="tablewrap ptwrap"><table class="ptable pt2"><thead><tr><th class="who"><label class="ck"><input type="checkbox" id="selall" ${allOn ? 'checked' : ''}><i></i></label>الموظف</th>${cols.map(([h, c]) => `<th class="${c}">${h}</th>`).join('')}<th class="noprint"></th></tr></thead><tbody>
       ${pr.map((r) => `<tr class="${sel.has(r.user_id) ? 'on' : ''}"><td class="who"><label class="ck"><input type="checkbox" data-sel="${r.user_id}" ${sel.has(r.user_id) ? 'checked' : ''}><i></i></label><span class="nm" title="${esc(r.name)}">${esc(r.name)}</span>${stb(r)}</td>${cols.map(([, c, fn, , h]) => `<td class="${c}">${(h || fn)(r)}</td>`).join('')}<td class="noprint">${acts(r)}</td></tr>`).join('') || `<tr><td colspan="${cols.length + 2}" class="empty">لا توجد بيانات</td></tr>`}
       <tr class="totrow"><th class="who">الإجمالي (${rows.length})</th>${cols.map(([, c, , t]) => `<th class="${c}">${t()}</th>`).join('')}<th class="noprint"></th></tr></tbody></table></div>
       <div class="pgbar noprint"><span class="muted small">عرض ${rows.length ? (pageNo - 1) * PS + 1 : 0} إلى ${Math.min(pageNo * PS, rows.length)} من ${rows.length} إدخالات</span><div class="pgs"><button data-pg="${pageNo - 1}" ${pageNo <= 1 ? 'disabled' : ''}>›</button>${Array.from({ length: pages }, (_, i) => `<button data-pg="${i + 1}" class="${i + 1 === pageNo ? 'on' : ''}">${i + 1}</button>`).join('')}<button data-pg="${pageNo + 1}" ${pageNo >= pages ? 'disabled' : ''}>‹</button></div></div></div>`;
     const selRows = () => data.rows.filter((r) => sel.has(r.user_id));
+    const early = () => (data.close && !data.ended ? 'تنبيه: الشهر لسه ما خلصش، وأي غياب أو تأخير بعد كده مش هيتحسب على الكشف ده.\n' : '');
     const sync = () => {
       const sr = selRows(), canM = has('payroll.manage');
-      $('#payall').disabled = !canM || !sr.some((r) => !r.paid); $('#lockall').disabled = !canM || !sr.some((r) => !r.paid && !r.locked); $('#expi').disabled = !sr.length;
+      $('#payall').disabled = !canM || !canPay || !sr.some((r) => !r.paid); $('#lockall').disabled = !canM || !canPay || !sr.some((r) => !r.paid && !r.locked); $('#expi').disabled = !sr.length;
       $('#payall').style.display = $('#lockall').style.display = canM ? '' : 'none';
     };
     view.querySelectorAll('[data-sel]').forEach((c) => (c.onchange = () => { const id = Number(c.dataset.sel); c.checked ? sel.add(id) : sel.delete(id); c.closest('tr').classList.toggle('on', c.checked); const sa = $('#selall'); if (sa) sa.checked = rows.length && rows.every((r) => sel.has(r.user_id)); sync(); }));
@@ -85,7 +145,7 @@ PAGES.payroll = async (view) => {
     view.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { pageNo = Number(b.dataset.pg); draw(); }));
     view.querySelectorAll('[data-unlock]').forEach((b) => (b.onclick = () => run(b, async () => { await api('/payroll/unlock', 'POST', { user_id: b.dataset.unlock, month: data.month }); toast('تم فتح القفل'); load(); })));
     sync();
-    $('#lockall').onclick = () => { const ids = selRows().filter((r) => !r.paid && !r.locked).map((r) => r.user_id); if (ids.length && confirm(`قفل مرتبات ${ids.length} موظف لشهر ${data.month}؟ (هتتجمّد الأرقام ومش هينفع تضيف بنود)`)) run($('#lockall'), async () => { const x = await api('/payroll/lock', 'POST', { user_ids: ids, month: data.month }); toast(`تم قفل ${x.locked} مرتب`); load(); }); };
+    $('#lockall').onclick = () => { const ids = selRows().filter((r) => !r.paid && !r.locked).map((r) => r.user_id); if (ids.length && confirm(early() + `قفل مرتبات ${ids.length} موظف لشهر ${data.month}؟ (هتتجمّد الأرقام ومش هينفع تضيف بنود)`)) run($('#lockall'), async () => { const x = await api('/payroll/lock', 'POST', { user_ids: ids, month: data.month, close: data.close }); toast(`تم قفل ${x.locked} مرتب`); load(); }); };
     $('#expi').onclick = () => { const sr = selRows(); printSlips(sr.map((r) => ({ ...r, month: data.month })), `مفردات المرتب - ${data.month}`); };
     view.querySelectorAll('[data-inf]').forEach((b) => (b.onclick = () => {
       const [k, id] = b.dataset.inf.split(':'), r = data.rows.find((x) => String(x.user_id) === id);
@@ -111,9 +171,9 @@ PAGES.payroll = async (view) => {
       const o = viewSlip(r, has('payroll.manage') && !r.paid && r.adjustments.length ? `<h3 style="margin:14px 0 6px">حذف بند</h3>${r.adjustments.map((a) => `<div class="row small" style="justify-content:space-between"><span>${(ADJ[a.kind] || ADJ.deduction)[0]} ${money(a.amount)} — ${esc(a.reason)}</span><button class="btn alt sm" data-rm="${a.id}">حذف</button></div>`).join('')}` : '');
       o.querySelectorAll('[data-rm]').forEach((x) => (x.onclick = () => run(x, async () => { await api('/adjustments/' + x.dataset.rm, 'DELETE'); o.close(); load(); })));
     }));
-    view.querySelectorAll('[data-pay]').forEach((b) => (b.onclick = () => { if (confirm('تسجيل صرف مرتب الموظف لشهر ' + data.month + '؟ هيتقفل الكشف ومش هينفع تضيف عليه بنود.')) run(b, async () => { await api('/payroll/pay', 'POST', { user_id: b.dataset.pay, month: data.month }); toast('تم تسجيل الصرف'); load(); }); }));
+    view.querySelectorAll('[data-pay]').forEach((b) => (b.onclick = () => { if (confirm(early() + 'تسجيل صرف مرتب الموظف لشهر ' + data.month + '؟ هيتقفل الكشف ومش هينفع تضيف عليه بنود.')) run(b, async () => { await api('/payroll/pay', 'POST', { user_id: b.dataset.pay, month: data.month, close: data.close }); toast('تم تسجيل الصرف'); load(); }); }));
     view.querySelectorAll('[data-unpay]').forEach((b) => (b.onclick = () => { if (confirm('إلغاء صرف المرتب؟ هيتحسب الشهر من جديد.')) run(b, async () => { await api('/payroll/unpay', 'POST', { user_id: b.dataset.unpay, month: data.month }); toast('تم إلغاء الصرف'); load(); }); }));
-    $('#payall').onclick = () => { const ids = selRows().filter((r) => !r.paid).map((r) => r.user_id); if (ids.length && confirm(`تسجيل صرف مرتبات ${ids.length} موظف لشهر ${data.month}؟`)) run($('#payall'), async () => { const x = await api('/payroll/pay', 'POST', { user_ids: ids, month: data.month }); ids.forEach((i) => sel.delete(i)); toast(`تم صرف ${x.paid} مرتب`); load(); }); };
+    $('#payall').onclick = () => { const ids = selRows().filter((r) => !r.paid).map((r) => r.user_id); if (ids.length && confirm(early() + `تسجيل صرف مرتبات ${ids.length} موظف لشهر ${data.month}؟`)) run($('#payall'), async () => { const x = await api('/payroll/pay', 'POST', { user_ids: ids, month: data.month, close: data.close }); ids.forEach((i) => sel.delete(i)); toast(`تم صرف ${x.paid} مرتب`); load(); }); };
     const CAT = [
       { k: 'basic', l: 'المرتب الأساسي', v: (r) => r.base_salary, on: 1 },
       { g: 'إضافة', k: 'allow', l: 'البدلات', v: (r) => r.accrued_allowances }, { g: 'إضافة', k: 'bonus', l: 'العلاوات', v: (r) => r.bonuses },
