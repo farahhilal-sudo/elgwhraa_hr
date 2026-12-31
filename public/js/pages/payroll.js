@@ -52,6 +52,12 @@ PAGES.payroll = async (view) => {
   $('#prt').onclick = () => print();
   const load = async () => {
     data = await api(`/payroll?month=${cur}${f.close ? '&close=1' : ''}`);
+    const closeToggle = $('#pclose');
+    if (closeToggle) {
+      closeToggle.disabled = cur !== thisMonth() || !data.payable;
+      closeToggle.closest('label')?.classList.toggle('off', closeToggle.disabled);
+      closeToggle.closest('label')?.setAttribute('title', data.payable ? 'التصفية متاحة عند الإغلاق الفعلي للشهر' : 'تفعيل عملية الدفع متاح في آخر يوم بالشهر فقط');
+    }
     const depts = [...new Set(data.rows.map((r) => r.department).filter(Boolean))];
     $('#pemp').innerHTML = `<option value="">اختر الموظف</option>${data.rows.map((r) => `<option value="${r.user_id}" ${String(f.emp) === String(r.user_id) ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}`;
     $('#pdep').innerHTML = `<option value="">تحديد القسم</option>${depts.map((d) => `<option ${f.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}`;
@@ -94,7 +100,7 @@ PAGES.payroll = async (view) => {
     const q = f.q.trim().toLowerCase();
     const base = data.rows.filter((r) => (!f.emp || String(r.user_id) === String(f.emp)) && (!f.dept || r.department === f.dept) && (!f.office || (r.office || '').split('، ').includes(f.office)) && (!q || r.name.toLowerCase().includes(q) || String(r.employee_code || '').toLowerCase().includes(q)));
     const rows = base.filter((r) => !f.paid || (f.paid === 'paid' ? !!r.paid : f.paid === 'locked' ? !!r.locked && !r.paid : !r.paid));
-    const canPay = data.ended || data.close;
+    const canPay = !!data.payable;
     const tot = (k) => rows.reduce((x, r) => x + (r[k] || 0), 0);
     const info = (k, r) => ` <button type="button" class="infob noprint" data-inf="${k}:${r.user_id}" title="عرض التفاصيل" aria-label="عرض التفاصيل">!</button>`;
     const earned = (r) => round2c(r.accrued_basic + r.accrued_allowances);

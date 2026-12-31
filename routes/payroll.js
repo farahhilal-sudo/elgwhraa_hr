@@ -1,6 +1,6 @@
 'use strict';
 /* routes/payroll.js — المرتبات والتسويات (مكافآت/خصومات/جزاءات) */
-const { isMonth, monthRange } = require('../lib/utils');
+const { isMonth, monthRange, monthPayable } = require('../lib/utils');
 const { db } = require('../src/db');
 const { computeMonth, getTiers } = require('../src/payroll-engine');
 const { settings, tzParts } = require('../src/bootstrap');
@@ -28,14 +28,15 @@ async function monthRow(user, month, st, tiers, opts) {
   return { ...(await computeMonth(user, month, st, tiers, opts)), paid: false, paid_at: null, locked: false, office: await officeOf(user) };
 }
 const monthEnded = (m) => monthRange(m)[1] < tzParts().date;
-// «تصفية الشهر»: مسموحة للشهر الجاري بس (أو المنتهي، ومالهاش تأثير عليه)
-const canClose = (m, close) => monthEnded(m) || (close === true && m === tzParts().date.slice(0, 7));
+// الصرف لا يبدأ قبل آخر يوم في الشهر الجاري؛ الشهور المنتهية بتبقى متاحة للصرف.
+const canClose = (m) => monthPayable(m, tzParts().date);
+const atMonthEnd = (m) => m === tzParts().date.slice(0, 7) && monthRange(m)[1] === tzParts().date;
 
 module.exports = function register(app) {
 app.get('/api/payroll', auth, need('payroll.view'), wrap(async (req, res) => {
   const month = isMonth(req.query.month) ? req.query.month : tzParts().date.slice(0, 7);
   const [st, users, tiers] = await Promise.all([settings(), monthUsers(month), getTiers()]);
-  const close = req.query.close === '1' && month === tzParts().date.slice(0, 7);
+  const close = req.query.close === '1' && atMonthEnd(month);
   const rows = await Promise.all(users.map((u) => monthRow(u, month, st, tiers, { close })));
   // بيانات إضافية لتقرير Excel: المكتب، الكود، الفترة النشطة، رصيد القروض المتبقي
   const [locs, loans] = await Promise.all([db.all('SELECT id,name FROM work_locations'), db.all("SELECT * FROM loans WHERE status='active'")]);
@@ -49,7 +50,7 @@ app.get('/api/payroll', auth, need('payroll.view'), wrap(async (req, res) => {
     r.active_to = u.suspended_at && u.suspended_at < last ? u.suspended_at : last;
     r.loan_remaining = round2(loans.filter((l) => l.user_id === u.id).reduce((t, l) => t + loanState(l, close ? last : today).remaining, 0));
   });
-  res.json({ month, ended: monthEnded(month), close, rows });
+  res.json({ month, ended: monthEnded(month), payable: canClose(month), close, rows });
 }));
 app.get('/api/payroll/mine', auth, wrap(async (req, res) => {
   const month = isMonth(req.query.month) ? req.query.month : tzParts().date.slice(0, 7);
@@ -71,8 +72,8 @@ app.post('/api/payroll/pay', auth, need('payroll.manage'), wrap(async (req, res)
   const { month } = req.body || {};
   const ids = (Array.isArray(req.body.user_ids) ? req.body.user_ids : [req.body.user_id]).map(toId).filter(Boolean);
   if (!isMonth(month) || !ids.length) return res.status(400).json({ error: 'بيانات غير صحيحة' });
-  const close = req.body.close === true;
-  if (!canClose(month, close)) return res.status(400).json({ error: 'لا يمكن صرف مرتب شهر لم ينتهِ بعد' });
+  const close = atMonthEnd(month);
+  if (!canClose(month)) return res.status(400).json({ error: 'لا يمكن صرف المرتب إلا في آخر يوم بالشهر أو بعد انتهاء الشهر' });
   const [st, tiers] = await Promise.all([settings(), getTiers()]);
   let n = 0;
   for (const id of ids) {
@@ -91,8 +92,8 @@ app.post('/api/payroll/lock', auth, need('payroll.manage'), wrap(async (req, res
   const { month } = req.body || {};
   const ids = (Array.isArray(req.body.user_ids) ? req.body.user_ids : [req.body.user_id]).map(toId).filter(Boolean);
   if (!isMonth(month) || !ids.length) return res.status(400).json({ error: 'بيانات غير صحيحة' });
-  const close = req.body.close === true;
-  if (!canClose(month, close)) return res.status(400).json({ error: 'لا يمكن قفل مرتب شهر لم ينتهِ بعد' });
+  const close = atMonthEnd(month);
+  if (!canClose(month)) return res.status(400).json({ error: 'لا يمكن قفل المرتب إلا في آخر يوم بالشهر أو بعد انتهاء الشهر' });
   const [st, tiers] = await Promise.all([settings(), getTiers()]);
   let n = 0;
   for (const id of ids) {

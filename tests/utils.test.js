@@ -72,3 +72,10 @@ test('daysBetween و eachDay و monthRange', () => {
   assert.deepEqual([...u.eachDay('2026-02-27', '2026-03-02')], ['2026-02-27', '2026-02-28', '2026-03-01', '2026-03-02']);
   assert.deepEqual(u.monthRange('2024-02'), ['2024-02-01', '2024-02-29']);
 });
+
+test('monthPayable لا يسمح بصرف الشهر الجاري إلا في آخر يومه', () => {
+  assert.equal(u.monthPayable('2026-12', '2026-12-30'), false);
+  assert.equal(u.monthPayable('2026-12', '2026-12-31'), true);
+  assert.equal(u.monthPayable('2026-11', '2026-12-30'), true);
+  assert.equal(u.monthPayable('2027-01', '2026-12-30'), false);
+});
