@@ -71,7 +71,6 @@
 @media (max-width: 1200px) { .pcards.c5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .pcards.c3 { grid-template-columns: 1fr; } .pcards.c5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media print { .pfm-wrap { display: none; } }
-
 .pfm[hidden], .efil [data-w][hidden] { display: none !important; }
 .pfm-h { padding: 10px 6px 4px; margin-top: 4px; border-top: 1px solid #eef1f4; font-size: 11px; font-weight: 700; color: #8b95a1; }
 .pfm-btn > span { flex: none; }
